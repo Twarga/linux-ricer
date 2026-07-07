@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   onAgentEvent,
   runAgent,
-  exportProject,
   type AgentEvent,
+  type ProjectSummary,
 } from "../lib/bridge";
 
 type Entry =
@@ -20,16 +20,21 @@ type Entry =
     };
 
 interface Props {
+  project: ProjectSummary | null;
   onDisplayUrl: (url: string | null) => void;
+  onProjectCreated?: (name: string) => void;
   onAgentDone?: () => void;
 }
 
-export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
+export function ChatPanel({
+  project,
+  onDisplayUrl,
+  onProjectCreated,
+  onAgentDone,
+}: Props) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
-  const [projectName, setProjectName] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const startTimeRef = useRef<number>(0);
 
@@ -39,9 +44,7 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
 
   function handleEvent(ev: AgentEvent) {
     if ("Start" in ev) {
-      if (ev.Start.iteration === 1) {
-        startTimeRef.current = Date.now();
-      }
+      if (ev.Start.iteration === 1) startTimeRef.current = Date.now();
       setEntries((prev) => [
         ...prev,
         { kind: "info", text: `Iteration ${ev.Start.iteration}` },
@@ -51,10 +54,7 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
       setEntries((prev) => {
         const last = prev[prev.length - 1];
         if (last && last.kind === "assistant") {
-          return [
-            ...prev.slice(0, -1),
-            { ...last, text: last.text + delta },
-          ];
+          return [...prev.slice(0, -1), { ...last, text: last.text + delta }];
         }
         return [...prev, { kind: "assistant", text: delta }];
       });
@@ -72,14 +72,14 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
             status?: string;
             display?: { host?: string; port?: number };
             project_name?: string;
+            name?: string;
           }
         | null;
       const isErr = res?.status === "error";
 
-      if (name === "create_project" && !isErr && res?.project_name) {
-        setProjectName(res.project_name);
+      if (name === "create_project" && !isErr && res?.name) {
+        onProjectCreated?.(res.name);
       }
-
       if (name === "start_preview" && !isErr) {
         const host = res?.display?.host ?? "127.0.0.1";
         const port = res?.display?.port ?? 5901;
@@ -95,11 +95,7 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
         const realIdx = prev.length - 1 - idx;
         const copy = [...prev];
         const t = copy[realIdx] as Extract<Entry, { kind: "tool" }>;
-        copy[realIdx] = {
-          ...t,
-          status: isErr ? "error" : "done",
-          detail: res?.status,
-        };
+        copy[realIdx] = { ...t, status: isErr ? "error" : "done", detail: res?.status };
         return copy;
       });
     } else if ("Done" in ev) {
@@ -110,14 +106,11 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
         ...prev,
         {
           kind: "info",
-          text: `Done in ${ev.Done.total_iterations} iteration${ev.Done.total_iterations !== 1 ? "s" : ""}, ${ev.Done.usage.total_tokens.toLocaleString()} tokens, ${elapsed}s`,
+          text: `Done · ${ev.Done.total_iterations} iter · ${ev.Done.usage.total_tokens.toLocaleString()} tokens · ${elapsed}s`,
         },
       ]);
     } else if ("Error" in ev) {
-      setEntries((prev) => [
-        ...prev,
-        { kind: "error", text: ev.Error.message },
-      ]);
+      setEntries((prev) => [...prev, { kind: "error", text: ev.Error.message }]);
     }
   }
 
@@ -128,41 +121,24 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
     setEntries((prev) => [...prev, { kind: "user", text: prompt }]);
     setRunning(true);
 
+    // When a project is already open, steer the agent to edit that folder
+    // instead of scaffolding a new one.
+    const fullPrompt = project
+      ? `Active project: "${project.name}" (image ${project.image}, ${project.desktop}). ` +
+        `It already exists in the workspace. Use write_dotfiles with ` +
+        `project_name="${project.name}" to add or change files — do NOT call ` +
+        `create_project again.\n\n${prompt}`
+      : prompt;
+
     const unlisten = await onAgentEvent(handleEvent);
     try {
-      await runAgent(prompt);
+      await runAgent(fullPrompt);
     } catch (e) {
-      setEntries((prev) => [
-        ...prev,
-        { kind: "error", text: String(e) },
-      ]);
+      setEntries((prev) => [...prev, { kind: "error", text: String(e) }]);
     } finally {
       unlisten();
       setRunning(false);
       onAgentDone?.();
-    }
-  }
-
-  async function doExport(format: string) {
-    if (!projectName || exporting) return;
-    setExporting(true);
-    setEntries((prev) => [
-      ...prev,
-      { kind: "info", text: `Exporting ${format}...` },
-    ]);
-    try {
-      const output = await exportProject(projectName, format);
-      setEntries((prev) => [
-        ...prev,
-        { kind: "info", text: `Export ${format}: ${output || "done"}` },
-      ]);
-    } catch (e) {
-      setEntries((prev) => [
-        ...prev,
-        { kind: "error", text: `Export failed: ${e}` },
-      ]);
-    } finally {
-      setExporting(false);
     }
   }
 
@@ -174,60 +150,45 @@ export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
   }
 
   return (
-    <div className="chat">
+    <div className="pane-chat" style={{ flexBasis: 440, flexGrow: 0 }}>
+      <div className="panel-header">Rice Chat</div>
       <div className="messages" ref={scrollRef}>
         {entries.length === 0 && (
-          <div className="msg assistant">
-            Describe a Linux desktop and I'll build it in a real VM.
-            {"\n\n"}Try: <i>"Make a dark green i3 desktop called TwargaOS
-            with kitty and rofi."</i>
+          <div className="msg empty">
+            {project ? (
+              <>
+                Working in <b>{project.name}</b>. Describe the look you want —
+                e.g. <i>"dark green i3 theme, kitty terminal, rofi launcher"</i> —
+                and I'll write the dotfiles.
+              </>
+            ) : (
+              <>
+                Describe a Linux desktop and I'll build it in a real VM.
+                {"\n\n"}Tip: press <b>New</b> to set up a project folder first, or
+                just describe one here and I'll create it.
+              </>
+            )}
           </div>
         )}
         {entries.map((e, i) => renderEntry(e, i))}
         {running && (
           <div className="msg tool">
-            <span className="spinner" /> working...
+            <span className="spinner" /> working…
           </div>
         )}
       </div>
       <div className="composer">
         <textarea
           value={input}
-          placeholder="Describe your desktop..."
+          placeholder="Describe your desktop…"
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKey}
           disabled={running}
         />
         <button onClick={send} disabled={running || !input.trim()}>
-          {running ? "..." : "Build"}
+          {running ? "…" : "Send"}
         </button>
       </div>
-      {projectName && !running && (
-        <div className="export-bar">
-          <span className="export-label">Export:</span>
-          <button
-            className="export-btn"
-            onClick={() => doExport("dotfiles")}
-            disabled={exporting}
-          >
-            Dotfiles
-          </button>
-          <button
-            className="export-btn"
-            onClick={() => doExport("template")}
-            disabled={exporting}
-          >
-            Template
-          </button>
-          <button
-            className="export-btn"
-            onClick={() => doExport("iso")}
-            disabled={exporting}
-          >
-            ISO
-          </button>
-        </div>
-      )}
     </div>
   );
 }

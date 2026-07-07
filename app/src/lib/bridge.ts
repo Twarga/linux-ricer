@@ -104,3 +104,60 @@ export function exportProject(
 ): Promise<string> {
   return invoke("export_project", { projectName, format });
 }
+
+// ── Projects + Images + VM lifecycle ───────────────────────────
+
+export interface ImageInfo {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ProjectSummary {
+  name: string;
+  image: string;
+  desktop: string;
+  path: string;
+}
+
+export interface CreateProjectOpts {
+  name: string;
+  image: string;
+  desktop: string;
+  memory_mb?: number;
+  cpus?: number;
+  disk_size?: string;
+  vnc_port?: number;
+}
+
+export interface StatusInfo {
+  running: boolean;
+  status: string;
+  vnc_host: string | null;
+  vnc_port: number | null;
+  vnc_url: string | null;
+}
+
+export function listImages(): Promise<ImageInfo[]> {
+  return invoke("list_images");
+}
+
+export function createProject(opts: CreateProjectOpts): Promise<ProjectSummary> {
+  return invoke("create_project", { opts });
+}
+
+export function listProjects(): Promise<ProjectSummary[]> {
+  return invoke("list_projects");
+}
+
+export function projectStatus(name: string): Promise<StatusInfo> {
+  return invoke("project_status", { name });
+}
+
+export function buildProject(name: string): Promise<StatusInfo> {
+  return invoke("build_project", { name });
+}
+
+export function stopProject(name: string): Promise<void> {
+  return invoke("stop_project", { name });
+}

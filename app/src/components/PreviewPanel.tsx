@@ -2,30 +2,44 @@ import { useEffect, useRef, useState } from "react";
 // noVNC's package.json maps its main entry to core/rfb.js, so import the
 // package root (the subpath is not exported).
 import RFB from "@novnc/novnc";
-import { startVncBridge } from "../lib/bridge";
+import { startVncBridge, type ProjectSummary, type StatusInfo } from "../lib/bridge";
+import { IconExpand } from "./Icons";
 
 interface Props {
+  project: ProjectSummary | null;
+  building: boolean;
+  buildStage: string;
+  buildError: string | null;
+  status: StatusInfo | null;
   // "host:port" of the VM's VNC display, or null when nothing is running.
   displayUrl: string | null;
 }
 
 type ConnState = "idle" | "connecting" | "connected" | "error";
 
-export function PreviewPanel({ displayUrl }: Props) {
+export function PreviewPanel({
+  project,
+  building,
+  buildStage,
+  buildError,
+  status,
+  displayUrl,
+}: Props) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
-  const [state, setState] = useState<ConnState>("idle");
+  const [conn, setConn] = useState<ConnState>("idle");
   const [detail, setDetail] = useState<string>("");
+  const [infoOpen, setInfoOpen] = useState(false);
 
   useEffect(() => {
     if (!displayUrl) {
       cleanup();
-      setState("idle");
+      setConn("idle");
       return;
     }
 
     let cancelled = false;
-    setState("connecting");
+    setConn("connecting");
     setDetail(displayUrl);
 
     (async () => {
@@ -38,19 +52,17 @@ export function PreviewPanel({ displayUrl }: Props) {
         cleanup();
         const rfb = new RFB(canvasRef.current, wsUrl, {});
         rfb.scaleViewport = true;
-        rfb.background = "#0a0f0a";
-        rfb.addEventListener("connect", () => !cancelled && setState("connected"));
+        rfb.background = "#0a0e14";
+        rfb.addEventListener("connect", () => !cancelled && setConn("connected"));
         rfb.addEventListener("disconnect", (e: any) => {
           if (cancelled) return;
-          // A clean disconnect after connect is normal (VM shut down);
-          // a failure before connect is an error worth surfacing.
-          setState((s) => (s === "connected" ? "idle" : "error"));
+          setConn((s) => (s === "connected" ? "idle" : "error"));
           if (e?.detail && !e.detail.clean) setDetail("connection lost");
         });
         rfbRef.current = rfb;
       } catch (err) {
         if (!cancelled) {
-          setState("error");
+          setConn("error");
           setDetail(String(err));
         }
       }
@@ -73,43 +85,105 @@ export function PreviewPanel({ displayUrl }: Props) {
     }
   }
 
+  function toggleFullscreen() {
+    const el = canvasRef.current?.parentElement;
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else el.requestFullscreen?.();
+  }
+
+  const connected = conn === "connected";
+
   return (
-    <div className="preview">
-      {/* noVNC draws into this element. Kept mounted so the ref is stable. */}
-      <div
-        ref={canvasRef}
-        className="vnc-canvas"
-        style={{ display: state === "connected" ? "block" : "none" }}
-      />
-      {state !== "connected" && (
-        <div className="preview-overlay">
-          {state === "idle" && (
-            <>
-              <div className="ph-title">Live preview</div>
-              <div>The desktop appears here once you build a rice and it boots.</div>
-            </>
+    <div className="pane-preview">
+      <div className="panel-header">
+        Desktop Preview
+        <div className="hspacer" />
+        <button onClick={toggleFullscreen} title="Fullscreen (F11)">
+          <IconExpand size={15} />
+        </button>
+      </div>
+
+      <div className="preview-body">
+        {/* noVNC draws here; kept mounted so the ref stays stable. */}
+        <div
+          ref={canvasRef}
+          className="vnc-canvas"
+          style={{ display: connected ? "block" : "none" }}
+        />
+
+        {!connected && (
+          <div className={`preview-state ${buildError ? "failed" : ""}`}>
+            {buildError ? (
+              <>
+                <div className="title">⚠ Build failed</div>
+                <div className="sub">{buildError}</div>
+              </>
+            ) : building || conn === "connecting" ? (
+              <>
+                <div className="spinner-ring" />
+                <div className="stage">{buildStage || "Booting VM…"}</div>
+                <div className="sub">
+                  First boot pulls the base image — this can take a few minutes.
+                </div>
+              </>
+            ) : conn === "error" ? (
+              <>
+                <div className="title" style={{ color: "var(--error)" }}>
+                  Preview unavailable
+                </div>
+                <div className="sub">{detail}</div>
+              </>
+            ) : !project ? (
+              <>
+                <div className="logo">
+                  Linux<b>Ricer</b>
+                </div>
+                <div className="sub">
+                  Create a project to begin. We'll build a real VM, apply your
+                  rice, and show the live desktop here.
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="logo">{project.name}</div>
+                <div className="sub">
+                  Describe your rice in chat, then press <b>Build</b> to boot the
+                  desktop and see it live.
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {project && (
+        <div className="info-bar">
+          <span>
+            <span className="k">status </span>
+            <span className="v">
+              {status?.running ? "running" : building ? "building" : "idle"}
+            </span>
+          </span>
+          {status?.vnc_url && (
+            <span>
+              <span className="k">display </span>
+              <span className="v">{status.vnc_url}</span>
+            </span>
           )}
-          {state === "connecting" && (
-            <>
-              <div className="ph-title">
-                <span className="spinner" /> Connecting to desktop…
-              </div>
-              <div>
-                <code>{detail}</code>
-              </div>
-            </>
-          )}
-          {state === "error" && (
-            <>
-              <div className="ph-title" style={{ color: "var(--error)" }}>
-                Preview unavailable
-              </div>
-              <div>{detail}</div>
-              <div style={{ fontSize: 12 }}>
-                Is the VM running with VNC enabled on this host?
-              </div>
-            </>
-          )}
+          <span>
+            <span className="k">vnc </span>
+            <span className="v">
+              {connected ? "connected" : conn === "connecting" ? "connecting" : "—"}
+            </span>
+          </span>
+          <button
+            className="link-btn"
+            style={{ marginLeft: "auto" }}
+            onClick={() => setInfoOpen((v) => !v)}
+          >
+            {infoOpen ? "less" : "more"}
+          </button>
         </div>
       )}
     </div>

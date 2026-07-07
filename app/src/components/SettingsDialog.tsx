@@ -80,75 +80,77 @@ export function SettingsDialog({ open, onClose, onSaved }: Props) {
   const needsKey = selectedPreset?.needs_key ?? true;
 
   return (
-    <div className="settings-overlay" onClick={onClose}>
-      <div className="settings-dialog" onClick={(e) => e.stopPropagation()}>
-        <h2>Settings</h2>
-
-        <label className="settings-field">
-          <span>Provider</span>
-          <select value={provider} onChange={(e) => onProviderChange(e.target.value)}>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="settings-field">
-          <span>Model</span>
-          <input
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder="e.g. gpt-5.4-mini"
-          />
-        </label>
-
-        {needsKey && (
-          <label className="settings-field">
-            <span>
-              API Key{" "}
-              {hasKey && !apiKey && <span className="key-set">(set)</span>}
-            </span>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKeyVal(e.target.value)}
-              placeholder={hasKey ? "leave blank to keep current" : "sk-..."}
-            />
-          </label>
-        )}
-
-        <div className="settings-advanced-toggle">
-          <button
-            className="link-btn"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? "Hide" : "Show"} advanced
+    <div className="overlay" onClick={onClose}>
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-head">
+          <h2>Settings</h2>
+          <button className="x" onClick={onClose}>
+            ×
           </button>
         </div>
 
-        {showAdvanced && (
-          <label className="settings-field">
-            <span>Base URL</span>
+        <div className="dialog-body">
+          <label className="field">
+            <span>Provider</span>
+            <select value={provider} onChange={(e) => onProviderChange(e.target.value)}>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field mono">
+            <span>Model</span>
             <input
               type="text"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder={selectedPreset?.base_url ?? "https://api.openai.com/v1"}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="e.g. deepseek-v4-flash-free"
             />
           </label>
-        )}
 
-        {error && <div className="settings-error">{error}</div>}
+          {needsKey && (
+            <label className="field mono">
+              <span>
+                API Key{" "}
+                {hasKey && !apiKey && <span className="key-set">(set)</span>}
+              </span>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKeyVal(e.target.value)}
+                placeholder={hasKey ? "leave blank to keep current" : "sk-…"}
+              />
+            </label>
+          )}
 
-        <div className="settings-actions">
+          <button className="disclosure" onClick={() => setShowAdvanced(!showAdvanced)}>
+            {showAdvanced ? "Hide" : "Show"} advanced
+          </button>
+
+          {showAdvanced && (
+            <label className="field mono">
+              <span>Base URL</span>
+              <input
+                type="text"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder={selectedPreset?.base_url ?? "https://api.openai.com/v1"}
+              />
+            </label>
+          )}
+
+          {error && <div className="dialog-error">{error}</div>}
+        </div>
+
+        <div className="dialog-actions">
           <button className="btn-secondary" onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button className="btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? "Saving..." : "Save"}
+            {saving ? "Saving…" : "Save"}
           </button>
         </div>
       </div>

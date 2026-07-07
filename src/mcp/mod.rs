@@ -277,17 +277,36 @@ mod tests {
 
     #[tokio::test]
     async fn tools_call_create_project_writes_yaml() {
+        // create_project now scaffolds via `yeast init`, so this needs a
+        // real yeast binary. Resolve it or skip (don't fail) without one.
+        let Some(yeast) = resolve_test_yeast() else {
+            eprintln!("skipping: no yeast binary (set YEAST_BIN)");
+            return;
+        };
         let tmp = std::env::temp_dir().join(format!("mcp-cp-{}", std::process::id()));
-        let s = McpServer::new(ToolExecConfig::new(PathBuf::from("/usr/bin/false"), tmp.clone()));
-        let req = format!(
-            r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"create_project","arguments":{{"name":"mcp-rice","base_distro":"debian","base_version":"12","desktop":"i3"}}}}}}"#
-        );
+        let _ = std::fs::remove_dir_all(&tmp);
+        let s = McpServer::new(ToolExecConfig::new(yeast, tmp.clone()));
+        let req =
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_project","arguments":{"name":"mcp-rice","base_distro":"debian","base_version":"12","desktop":"i3"}}}"#.to_string();
         let resp = s.handle_line(&req).await.expect("response");
         assert_eq!(resp["id"], 4);
         assert_eq!(resp["result"]["isError"], false);
-        // The yeast.yaml should exist on disk.
+        // Config + bootable metadata should exist on disk.
         assert!(tmp.join("mcp-rice").join("yeast.yaml").exists());
+        assert!(tmp.join("mcp-rice").join(".yeast/project.json").exists());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Locate a usable yeast binary: $YEAST_BIN or the sibling repo build.
+    fn resolve_test_yeast() -> Option<PathBuf> {
+        if let Ok(p) = std::env::var("YEAST_BIN") {
+            let pb = PathBuf::from(p);
+            if pb.exists() {
+                return Some(pb);
+            }
+        }
+        let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../yeast/yeast");
+        candidate.exists().then_some(candidate)
     }
 
     #[tokio::test]

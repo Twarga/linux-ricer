@@ -72,47 +72,44 @@ async fn exec_create_project(
     config: &ToolExecConfig,
 ) -> Result<Value, ToolExecError> {
     let name = require_string(&call.arguments, "name")?;
-    let base_distro = require_string(&call.arguments, "base_distro")?;
-    let base_version = require_string(&call.arguments, "base_version")?;
+    // Accept either an explicit yeast image id, or the older
+    // base_distro/base_version pair, mapping it to an image id.
+    let image = match call.arguments.get("image").and_then(|v| v.as_str()) {
+        Some(img) => img.to_string(),
+        None => {
+            let distro = require_string(&call.arguments, "base_distro")?;
+            let version = require_string(&call.arguments, "base_version")?;
+            format!("{distro}-{version}")
+        }
+    };
     let desktop = call.arguments.get("desktop")
         .and_then(|v| v.as_str())
-        .unwrap_or("i3");
+        .unwrap_or("i3")
+        .to_string();
 
-    let project_dir = config.workspace.join(name);
-    std::fs::create_dir_all(&project_dir)?;
+    let mut spec = crate::project::NewProject::with_defaults(name, image, desktop);
+    if let Some(m) = call.arguments.get("memory_mb").and_then(|v| v.as_u64()) {
+        spec.memory_mb = m as u32;
+    }
+    if let Some(c) = call.arguments.get("cpus").and_then(|v| v.as_u64()) {
+        spec.cpus = c as u32;
+    }
+    if let Some(d) = call.arguments.get("disk_size").and_then(|v| v.as_str()) {
+        spec.disk_size = d.to_string();
+    }
+    if let Some(p) = call.arguments.get("vnc_port").and_then(|v| v.as_u64()) {
+        spec.vnc_port = p as u16;
+    }
 
-    // Build a minimal yeast.yaml
-    let yaml = format!(
-        r#"name: "{name}"
-base:
-  distro: "{base_distro}"
-  version: "{base_version}"
-desktop:
-  session: "{desktop}"
-display:
-  enabled: true
-  type: "vnc"
-provision:
-  - name: "install-desktop"
-    apt:
-      packages:
-        - "{desktop}"
-        - "lightdm"
-        - "kitty"
-        - "dmenu"
-        - "feh"
-    commands:
-      - "systemctl enable lightdm"
-"#
-    );
-    std::fs::write(project_dir.join("yeast.yaml"), yaml)?;
+    let project_dir = crate::project::scaffold(&spec, &config.workspace, &config.yeast_bin)
+        .map_err(|e| ToolExecError::InvalidArgs(format!("scaffold project: {e}")))?;
 
     Ok(json!({
         "status": "created",
         "project_dir": project_dir.to_string_lossy(),
-        "name": name,
-        "base": format!("{base_distro}/{base_version}"),
-        "desktop": desktop,
+        "name": spec.name,
+        "image": spec.image,
+        "desktop": spec.desktop,
     }))
 }
 
@@ -393,11 +390,15 @@ mod tests {
 
     #[tokio::test]
     async fn create_project_writes_yaml() {
+        // scaffold() shells out to `yeast init`, so this needs a real
+        // yeast binary. Resolve it from $YEAST_BIN or the repo build;
+        // skip (don't fail) when it isn't available (e.g. minimal CI).
+        let Some(yeast) = resolve_test_yeast() else {
+            eprintln!("skipping: no yeast binary (set YEAST_BIN)");
+            return;
+        };
         let tmp = tempfile::tempdir().unwrap();
-        let config = ToolExecConfig::new(
-            PathBuf::from("/usr/bin/yeast"),
-            tmp.path().to_path_buf(),
-        );
+        let config = ToolExecConfig::new(yeast, tmp.path().to_path_buf());
         let call = ToolCall {
             id: "c1".into(),
             name: "create_project".into(),
@@ -411,13 +412,30 @@ mod tests {
         let result = execute_tool(&call, &config).await.unwrap();
         assert_eq!(result["status"], "created");
         assert_eq!(result["name"], "test-rice");
+        assert_eq!(result["image"], "debian-12");
 
-        // Verify yeast.yaml was written
-        let yaml_path = tmp.path().join("test-rice").join("yeast.yaml");
-        assert!(yaml_path.exists());
-        let yaml = std::fs::read_to_string(&yaml_path).unwrap();
-        assert!(yaml.contains("test-rice"));
-        assert!(yaml.contains("debian"));
+        // yeast's real schema: name is the folder; config carries the
+        // image and an `instances` array (not the old name/base shape).
+        // And `yeast init` must have laid down the bootable metadata.
+        let project = tmp.path().join("test-rice");
+        let yaml = std::fs::read_to_string(project.join("yeast.yaml")).unwrap();
+        assert!(yaml.contains("instances:"));
+        assert!(yaml.contains("image: debian-12"));
+        assert!(project.join(".yeast/project.json").exists(), "init metadata");
+    }
+
+    /// Locate a usable yeast binary for integration-ish tests.
+    fn resolve_test_yeast() -> Option<PathBuf> {
+        if let Ok(p) = std::env::var("YEAST_BIN") {
+            let pb = PathBuf::from(p);
+            if pb.exists() {
+                return Some(pb);
+            }
+        }
+        // Repo layout: linux-ricer/ and yeast/ are siblings.
+        let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../yeast/yeast");
+        candidate.exists().then_some(candidate)
     }
 
     #[tokio::test]

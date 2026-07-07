@@ -6,12 +6,15 @@
 //! Tauri events the UI can subscribe to.
 
 use std::path::PathBuf;
+use std::process::Command;
 
 use linux_ricer::llm::{
     run_agent_loop, AgentEvent, AgentLoopConfig, OpenAiCompatProvider, ToolExecConfig,
 };
+use linux_ricer::project::{self, NewProject, ProjectSummary};
 use linux_ricer::settings::{set_api_key as keyring_set, Settings, PROVIDER_PRESETS};
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
 mod bridge;
@@ -197,6 +200,191 @@ async fn export_project(
     }
 }
 
+// ── Project workflow ───────────────────────────────────────────
+
+/// A base image offered in the New Project dialog. Curated from yeast's
+/// image manifest: auto-downloadable, cloud-init capable, desktop-suitable.
+#[derive(Serialize)]
+struct ImageInfo {
+    id: String,
+    label: String,
+    description: String,
+}
+
+/// The base images we surface in the UI. Kept in sync with
+/// `yeast/internal/images/manifest.go` (the downloadable subset).
+#[tauri::command]
+fn list_images() -> Vec<ImageInfo> {
+    let rows = [
+        ("debian-12", "Debian 12 (Bookworm)", "Rock-solid stability, minimal — the default"),
+        ("debian-13", "Debian 13 (Trixie)", "Testing release, newer packages"),
+        ("ubuntu-24.04", "Ubuntu 24.04 LTS", "Broad hardware + package support"),
+        ("ubuntu-22.04", "Ubuntu 22.04 LTS", "Legacy LTS, stability-critical"),
+        ("fedora-42", "Fedora 42", "Cutting-edge tooling, newest kernels"),
+        ("fedora-41", "Fedora 41", "Balanced stable / bleeding-edge"),
+    ];
+    rows.iter()
+        .map(|(id, label, desc)| ImageInfo {
+            id: id.to_string(),
+            label: label.to_string(),
+            description: desc.to_string(),
+        })
+        .collect()
+}
+
+/// Options coming from the New Project dialog.
+#[derive(serde::Deserialize)]
+struct CreateProjectOpts {
+    name: String,
+    image: String,
+    desktop: String,
+    #[serde(default)]
+    memory_mb: Option<u32>,
+    #[serde(default)]
+    cpus: Option<u32>,
+    #[serde(default)]
+    disk_size: Option<String>,
+    #[serde(default)]
+    vnc_port: Option<u16>,
+}
+
+/// Scaffold a new project folder with a valid yeast.yaml (GUI path, no AI).
+#[tauri::command]
+fn create_project(opts: CreateProjectOpts) -> Result<ProjectSummary, String> {
+    let name = opts.name.trim();
+    if name.is_empty() {
+        return Err("project name is required".into());
+    }
+    // Keep names filesystem-safe (they become directory names).
+    if name.contains(['/', '\\', '\0']) {
+        return Err("project name contains invalid characters".into());
+    }
+    let workspace = resolve_workspace();
+    std::fs::create_dir_all(&workspace).ok();
+    if workspace.join(name).exists() {
+        return Err(format!("project {name:?} already exists"));
+    }
+
+    let mut spec = NewProject::with_defaults(name, &opts.image, &opts.desktop);
+    if let Some(m) = opts.memory_mb {
+        spec.memory_mb = m;
+    }
+    if let Some(c) = opts.cpus {
+        spec.cpus = c;
+    }
+    if let Some(d) = opts.disk_size {
+        if !d.trim().is_empty() {
+            spec.disk_size = d;
+        }
+    }
+    if let Some(p) = opts.vnc_port {
+        spec.vnc_port = p;
+    }
+
+    let dir = project::scaffold(&spec, &workspace, &resolve_yeast_bin())
+        .map_err(|e| format!("create project: {e}"))?;
+    Ok(ProjectSummary {
+        name: spec.name,
+        image: spec.image,
+        desktop: spec.desktop,
+        path: dir.to_string_lossy().into_owned(),
+    })
+}
+
+/// List existing projects in the workspace.
+#[tauri::command]
+fn list_projects() -> Vec<ProjectSummary> {
+    project::list(&resolve_workspace())
+}
+
+/// VM status for a project: whether it's running and its VNC display.
+#[derive(Serialize, Default)]
+struct StatusInfo {
+    running: bool,
+    status: String,
+    vnc_host: Option<String>,
+    vnc_port: Option<u16>,
+    vnc_url: Option<String>,
+}
+
+/// Run `yeast status --json` and extract running state + VNC display.
+#[tauri::command]
+fn project_status(name: String) -> Result<StatusInfo, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["status", "--json"])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("failed to run yeast: {e}"))?;
+
+    // A stopped/never-started project may exit non-zero or print nothing;
+    // treat that as simply "not running" rather than an error.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed: Value = match serde_json::from_str(&stdout) {
+        Ok(v) => v,
+        Err(_) => return Ok(StatusInfo::default()),
+    };
+
+    let inst = parsed
+        .get("instances")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
+
+    let mut info = StatusInfo::default();
+    if let Some(inst) = inst {
+        info.status = inst.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        info.running = info.status.eq_ignore_ascii_case("running");
+        if let Some(display) = inst.get("display") {
+            info.vnc_host = display.get("host").and_then(|v| v.as_str()).map(str::to_string);
+            info.vnc_port = display.get("port").and_then(|v| v.as_u64()).map(|p| p as u16);
+            info.vnc_url = display.get("url").and_then(|v| v.as_str()).map(str::to_string);
+        }
+    }
+    Ok(info)
+}
+
+/// Boot the VM (`yeast up`), then return its status (incl. VNC display).
+#[tauri::command]
+async fn build_project(name: String) -> Result<StatusInfo, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["up", "--json"])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("failed to run yeast up: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(format!("yeast up failed: {stderr}{stdout}"));
+    }
+    project_status(name)
+}
+
+/// Stop the VM (`yeast down`).
+#[tauri::command]
+async fn stop_project(name: String) -> Result<(), String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["down"])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("failed to run yeast down: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -210,7 +398,13 @@ pub fn run() {
             get_settings,
             save_settings,
             set_api_key_cmd,
-            export_project
+            export_project,
+            list_images,
+            create_project,
+            list_projects,
+            project_status,
+            build_project,
+            stop_project
         ])
         .setup(|app| {
             // Surface the main window on launch.
