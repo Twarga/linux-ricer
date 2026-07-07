@@ -21,6 +21,7 @@ use linux_ricer::llm::{
     run_agent_loop, AgentEvent, AgentLoopConfig, ChatRequest, LlmMessage, LlmProvider,
     LlmStreamEvent, OpenAiCompatProvider, ToolExecConfig,
 };
+use linux_ricer::mcp::McpServer;
 use linux_ricer::settings::{preset_for, Settings, PROVIDER_PRESETS};
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -85,10 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cmd_providers();
             Ok(())
         }
-        Cmd::Mcp { action: McpCmd::Serve } => {
-            eprintln!("linux-ricer mcp serve: not yet implemented (Phase 2.9)");
-            std::process::exit(2);
-        }
+        Cmd::Mcp { action: McpCmd::Serve } => cmd_mcp_serve().await,
     }
 }
 
@@ -265,6 +263,18 @@ async fn cmd_ask(prompt: String, events: bool) -> Result<(), Box<dyn std::error:
         }
     }
     stream_handle.await?;
+    Ok(())
+}
+
+/// Run the MCP server over stdio: exposes the nine tools to any MCP
+/// client (Claude Desktop, Cursor, VS Code). No API key needed — the
+/// client's own model drives the tools.
+async fn cmd_mcp_serve() -> Result<(), Box<dyn std::error::Error>> {
+    let workspace = resolve_workspace();
+    std::fs::create_dir_all(&workspace).ok();
+    let tool_config = ToolExecConfig::new(resolve_yeast_bin(), workspace);
+    let server = McpServer::new(tool_config);
+    server.run_stdio().await?;
     Ok(())
 }
 

@@ -5,4 +5,5 @@
 //! harness, Tauri UI. The `llm` module is the first to land.
 
 pub mod llm;
+pub mod mcp;
 pub mod settings;
