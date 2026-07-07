@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use linux_ricer::llm::{
     run_agent_loop, AgentEvent, AgentLoopConfig, OpenAiCompatProvider, ToolExecConfig,
 };
-use linux_ricer::settings::{Settings, PROVIDER_PRESETS};
+use linux_ricer::settings::{set_api_key as keyring_set, Settings, PROVIDER_PRESETS};
 use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
@@ -152,6 +152,51 @@ async fn start_vnc_bridge(
     bridge::start(&registry, host, port).await
 }
 
+/// Return the full settings struct so the dialog can pre-populate fields.
+#[tauri::command]
+fn get_settings() -> Result<Settings, String> {
+    Settings::load().map_err(|e| format!("{e}"))
+}
+
+/// Persist updated settings (provider, model, UI, tool toggles).
+/// Does NOT touch the API key — that goes through `set_api_key_cmd`.
+#[tauri::command]
+fn save_settings(settings: Settings) -> Result<(), String> {
+    settings.save().map_err(|e| format!("{e}"))
+}
+
+/// Store an API key in the OS keyring for the given provider.
+#[tauri::command]
+fn set_api_key_cmd(provider: String, key: String) -> Result<(), String> {
+    keyring_set(&provider, &key).map_err(|e| format!("{e}"))
+}
+
+/// Run `yeast export --type <format>` for a project and return the output.
+#[tauri::command]
+async fn export_project(
+    project_name: String,
+    format: String,
+) -> Result<String, String> {
+    let workspace = resolve_workspace();
+    let project_dir = workspace.join(&project_name);
+    if !project_dir.exists() {
+        return Err(format!("project {project_name:?} not found in workspace"));
+    }
+    let yeast = resolve_yeast_bin();
+    let output = std::process::Command::new(&yeast)
+        .args(["export", "--type", &format])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("failed to run yeast: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        Err(format!("{stderr}\n{stdout}"))
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -161,7 +206,11 @@ pub fn run() {
             list_providers,
             ai_status,
             run_agent,
-            start_vnc_bridge
+            start_vnc_bridge,
+            get_settings,
+            save_settings,
+            set_api_key_cmd,
+            export_project
         ])
         .setup(|app| {
             // Surface the main window on launch.

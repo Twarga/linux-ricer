@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { onAgentEvent, runAgent, type AgentEvent } from "../lib/bridge";
+import {
+  onAgentEvent,
+  runAgent,
+  exportProject,
+  type AgentEvent,
+} from "../lib/bridge";
 
 type Entry =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string }
   | { kind: "error"; text: string }
+  | { kind: "info"; text: string }
   | {
       kind: "tool";
       name: string;
@@ -15,21 +21,32 @@ type Entry =
 
 interface Props {
   onDisplayUrl: (url: string | null) => void;
+  onAgentDone?: () => void;
 }
 
-export function ChatPanel({ onDisplayUrl }: Props) {
+export function ChatPanel({ onDisplayUrl, onAgentDone }: Props) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  const [projectName, setProjectName] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const startTimeRef = useRef<number>(0);
 
-  // Auto-scroll to bottom on new entries.
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [entries]);
 
   function handleEvent(ev: AgentEvent) {
-    if ("TextDelta" in ev) {
+    if ("Start" in ev) {
+      if (ev.Start.iteration === 1) {
+        startTimeRef.current = Date.now();
+      }
+      setEntries((prev) => [
+        ...prev,
+        { kind: "info", text: `Iteration ${ev.Start.iteration}` },
+      ]);
+    } else if ("TextDelta" in ev) {
       const delta = ev.TextDelta;
       setEntries((prev) => {
         const last = prev[prev.length - 1];
@@ -51,22 +68,29 @@ export function ChatPanel({ onDisplayUrl }: Props) {
     } else if ("ToolCallDone" in ev) {
       const { name, result } = ev.ToolCallDone;
       const res = result as
-        | { status?: string; display?: { host?: string; port?: number } }
+        | {
+            status?: string;
+            display?: { host?: string; port?: number };
+            project_name?: string;
+          }
         | null;
       const isErr = res?.status === "error";
-      // When the preview boots, light up the VNC panel. Prefer an explicit
-      // display target from the result; otherwise fall back to the Yeast
-      // default (127.0.0.1:5901).
+
+      if (name === "create_project" && !isErr && res?.project_name) {
+        setProjectName(res.project_name);
+      }
+
       if (name === "start_preview" && !isErr) {
         const host = res?.display?.host ?? "127.0.0.1";
         const port = res?.display?.port ?? 5901;
         onDisplayUrl(`${host}:${port}`);
       }
       setEntries((prev) => {
-        // Mark the most recent running tool with this name as finished.
         const idx = [...prev]
           .reverse()
-          .findIndex((e) => e.kind === "tool" && e.name === name && e.status === "running");
+          .findIndex(
+            (e) => e.kind === "tool" && e.name === name && e.status === "running"
+          );
         if (idx === -1) return prev;
         const realIdx = prev.length - 1 - idx;
         const copy = [...prev];
@@ -78,10 +102,23 @@ export function ChatPanel({ onDisplayUrl }: Props) {
         };
         return copy;
       });
+    } else if ("Done" in ev) {
+      const elapsed = startTimeRef.current
+        ? ((Date.now() - startTimeRef.current) / 1000).toFixed(1)
+        : "?";
+      setEntries((prev) => [
+        ...prev,
+        {
+          kind: "info",
+          text: `Done in ${ev.Done.total_iterations} iteration${ev.Done.total_iterations !== 1 ? "s" : ""}, ${ev.Done.usage.total_tokens.toLocaleString()} tokens, ${elapsed}s`,
+        },
+      ]);
     } else if ("Error" in ev) {
-      setEntries((prev) => [...prev, { kind: "error", text: ev.Error.message }]);
+      setEntries((prev) => [
+        ...prev,
+        { kind: "error", text: ev.Error.message },
+      ]);
     }
-    // Start / Done are handled implicitly (spinner + running flag).
   }
 
   async function send() {
@@ -102,6 +139,30 @@ export function ChatPanel({ onDisplayUrl }: Props) {
     } finally {
       unlisten();
       setRunning(false);
+      onAgentDone?.();
+    }
+  }
+
+  async function doExport(format: string) {
+    if (!projectName || exporting) return;
+    setExporting(true);
+    setEntries((prev) => [
+      ...prev,
+      { kind: "info", text: `Exporting ${format}...` },
+    ]);
+    try {
+      const output = await exportProject(projectName, format);
+      setEntries((prev) => [
+        ...prev,
+        { kind: "info", text: `Export ${format}: ${output || "done"}` },
+      ]);
+    } catch (e) {
+      setEntries((prev) => [
+        ...prev,
+        { kind: "error", text: `Export failed: ${e}` },
+      ]);
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -125,22 +186,48 @@ export function ChatPanel({ onDisplayUrl }: Props) {
         {entries.map((e, i) => renderEntry(e, i))}
         {running && (
           <div className="msg tool">
-            <span className="spinner" /> working…
+            <span className="spinner" /> working...
           </div>
         )}
       </div>
       <div className="composer">
         <textarea
           value={input}
-          placeholder="Describe your desktop…"
+          placeholder="Describe your desktop..."
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKey}
           disabled={running}
         />
         <button onClick={send} disabled={running || !input.trim()}>
-          {running ? "…" : "Build"}
+          {running ? "..." : "Build"}
         </button>
       </div>
+      {projectName && !running && (
+        <div className="export-bar">
+          <span className="export-label">Export:</span>
+          <button
+            className="export-btn"
+            onClick={() => doExport("dotfiles")}
+            disabled={exporting}
+          >
+            Dotfiles
+          </button>
+          <button
+            className="export-btn"
+            onClick={() => doExport("template")}
+            disabled={exporting}
+          >
+            Template
+          </button>
+          <button
+            className="export-btn"
+            onClick={() => doExport("iso")}
+            disabled={exporting}
+          >
+            ISO
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -165,9 +252,19 @@ function renderEntry(e: Entry, i: number) {
           {e.text}
         </div>
       );
+    case "info":
+      return (
+        <div key={i} className="msg info">
+          {e.text}
+        </div>
+      );
     case "tool": {
       const cls =
-        e.status === "error" ? "msg tool err" : e.status === "done" ? "msg tool done" : "msg tool";
+        e.status === "error"
+          ? "msg tool err"
+          : e.status === "done"
+            ? "msg tool done"
+            : "msg tool";
       const mark = e.status === "done" ? "✓" : e.status === "error" ? "✗" : "▸";
       return (
         <div key={i} className={cls}>

@@ -71,3 +71,36 @@ export function onAgentEvent(
 ): Promise<UnlistenFn> {
   return listen<AgentEvent>("agent://event", (e) => handler(e.payload));
 }
+
+// ── Settings + Export ──────────────────────────────────────────
+
+export interface AppSettings {
+  ai: {
+    provider: string;
+    model: string;
+    base_url: string;
+    max_tokens: number | null;
+    tools_disabled: boolean;
+  };
+  ui: { theme: string; accent: string };
+  tools: Record<string, boolean>;
+}
+
+export function getSettings(): Promise<AppSettings> {
+  return invoke("get_settings");
+}
+
+export function saveSettings(settings: AppSettings): Promise<void> {
+  return invoke("save_settings", { settings });
+}
+
+export function setApiKey(provider: string, key: string): Promise<void> {
+  return invoke("set_api_key_cmd", { provider, key });
+}
+
+export function exportProject(
+  projectName: string,
+  format: string
+): Promise<string> {
+  return invoke("export_project", { projectName, format });
+}
