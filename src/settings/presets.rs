@@ -71,7 +71,11 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         id: "zen",
         label: "OpenCode Zen (aggregator)",
         base_url: "https://opencode.ai/zen/v1",
-        default_model: "opencode/gpt-5.5",
+        // Zen's API expects bare model ids (no "opencode/" prefix — that
+        // prefix is only for OpenCode's own TUI config). Default to a
+        // free model so first-time setup costs nothing; other free ids
+        // include nemotron-3-ultra-free and north-mini-code-free.
+        default_model: "deepseek-v4-flash-free",
         needs_key: true,
     },
     ProviderPreset {
