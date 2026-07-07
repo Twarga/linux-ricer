@@ -1,0 +1,151 @@
+//! Tauri backend for the Linux Ricer desktop app.
+//!
+//! Thin bridge: the heavy lifting (LLM, agent loop, nine tools, Yeast)
+//! all lives in the `linux-ricer` core crate. This layer exposes a few
+//! IPC commands to the React frontend and forwards agent-loop events as
+//! Tauri events the UI can subscribe to.
+
+use std::path::PathBuf;
+
+use linux_ricer::llm::{
+    run_agent_loop, AgentEvent, AgentLoopConfig, OpenAiCompatProvider, ToolExecConfig,
+};
+use linux_ricer::settings::{Settings, PROVIDER_PRESETS};
+use serde::Serialize;
+use tauri::{Emitter, Manager};
+
+/// A provider preset, serialized for the settings dropdown in the UI.
+#[derive(Serialize)]
+struct ProviderInfo {
+    id: String,
+    label: String,
+    base_url: String,
+    default_model: String,
+    needs_key: bool,
+}
+
+/// The current AI configuration, shown in the status bar.
+#[derive(Serialize)]
+struct AiStatus {
+    provider: String,
+    model: String,
+    base_url: String,
+    has_key: bool,
+}
+
+/// List the built-in provider presets for the settings dropdown.
+#[tauri::command]
+fn list_providers() -> Vec<ProviderInfo> {
+    PROVIDER_PRESETS
+        .iter()
+        .map(|p| ProviderInfo {
+            id: p.id.to_string(),
+            label: p.label.to_string(),
+            base_url: p.base_url.to_string(),
+            default_model: p.default_model.to_string(),
+            needs_key: p.needs_key,
+        })
+        .collect()
+}
+
+/// Report the resolved AI status (provider, model, whether a key is set).
+#[tauri::command]
+fn ai_status() -> AiStatus {
+    let settings = Settings::load().unwrap_or_default();
+    let has_key = settings.resolve_api_key().is_ok() || !settings.ai.needs_api_key();
+    AiStatus {
+        provider: settings.ai.provider.clone(),
+        model: settings.ai.model.clone(),
+        base_url: settings.ai.effective_base_url(),
+        has_key,
+    }
+}
+
+fn resolve_yeast_bin() -> PathBuf {
+    std::env::var("YEAST_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("yeast"))
+}
+
+fn resolve_workspace() -> PathBuf {
+    if let Ok(p) = std::env::var("LINUX_RICER_WORKSPACE") {
+        return PathBuf::from(p);
+    }
+    let base = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join(".local/share/linux-ricer/workspace")
+}
+
+/// Run the agent loop for a prompt. Streams `agent://event` Tauri events
+/// to the frontend as tool calls and text arrive, then resolves when the
+/// loop finishes. Returns the final reply text (or an error string).
+#[tauri::command]
+async fn run_agent(app: tauri::AppHandle, prompt: String) -> Result<String, String> {
+    if prompt.trim().is_empty() {
+        return Err("prompt is empty".into());
+    }
+    let settings = Settings::load().map_err(|e| format!("load settings: {e}"))?;
+
+    let base_url = settings.ai.effective_base_url();
+    let api_key = if settings.ai.needs_api_key() {
+        settings
+            .resolve_api_key()
+            .map(|(k, _)| k)
+            .map_err(|e| format!("no API key: {e}"))?
+    } else {
+        "local".to_string()
+    };
+    let provider = OpenAiCompatProvider::new(&settings.ai.provider, &base_url, &api_key)
+        .map_err(|e| format!("provider: {e}"))?;
+
+    let workspace = resolve_workspace();
+    std::fs::create_dir_all(&workspace).ok();
+    let tool_config = ToolExecConfig::new(resolve_yeast_bin(), workspace);
+
+    let agent_config = AgentLoopConfig {
+        max_iterations: 12,
+        model: Some(settings.ai.model.clone()),
+        max_tokens: settings.ai.max_tokens.or(Some(4096)),
+        ..Default::default()
+    };
+
+    // Bridge the agent-loop channel to Tauri events.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AgentEvent>();
+    let app_for_events = app.clone();
+    let pump = tokio::spawn(async move {
+        while let Some(ev) = rx.recv().await {
+            // Forward every event verbatim; the frontend discriminates.
+            let _ = app_for_events.emit("agent://event", &ev);
+        }
+    });
+
+    let result = run_agent_loop(&provider, &prompt, &tool_config, &agent_config, &tx).await;
+    drop(tx);
+    let _ = pump.await;
+
+    match result {
+        Ok(r) => Ok(r.reply),
+        Err(e) => Err(format!("{e}")),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![
+            list_providers,
+            ai_status,
+            run_agent
+        ])
+        .setup(|app| {
+            // Surface the main window on launch.
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

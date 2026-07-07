@@ -1,3 +1,9 @@
 /target
 workspace/
 *.iso
+
+# Desktop app build artifacts
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
