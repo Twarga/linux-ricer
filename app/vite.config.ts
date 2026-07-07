@@ -11,8 +11,9 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    // Tauri uses a modern webview; target matching es2021 keeps output lean.
-    target: "es2021",
+    // Tauri uses a modern WebKitGTK/WebView2 webview — target esnext so
+    // features like top-level await (used by noVNC) pass through.
+    target: "esnext",
     outDir: "dist",
   },
 });

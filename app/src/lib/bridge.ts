@@ -59,6 +59,12 @@ export function runAgent(prompt: string): Promise<string> {
   return invoke("run_agent", { prompt });
 }
 
+// Start (or reuse) the WebSocket->TCP VNC bridge for a VM display.
+// Returns the ws:// URL for noVNC.
+export function startVncBridge(host: string, port: number): Promise<string> {
+  return invoke("start_vnc_bridge", { host, port });
+}
+
 // Subscribe to streamed agent events. Returns an unlisten function.
 export function onAgentEvent(
   handler: (ev: AgentEvent) => void

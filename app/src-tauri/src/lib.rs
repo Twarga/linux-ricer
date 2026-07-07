@@ -12,7 +12,17 @@ use linux_ricer::llm::{
 };
 use linux_ricer::settings::{Settings, PROVIDER_PRESETS};
 use serde::Serialize;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, State};
+
+mod bridge;
+use bridge::BridgeRegistry;
+
+/// Test-only re-export so the integration test can drive the bridge
+/// through its public `start()` + `BridgeRegistry` surface.
+#[doc(hidden)]
+pub mod testonly_bridge {
+    pub use crate::bridge::{start, BridgeRegistry};
+}
 
 /// A provider preset, serialized for the settings dropdown in the UI.
 #[derive(Serialize)]
@@ -130,14 +140,28 @@ async fn run_agent(app: tauri::AppHandle, prompt: String) -> Result<String, Stri
     }
 }
 
+/// Start (or reuse) a WebSocket→TCP bridge for a VM's VNC display and
+/// return the `ws://` URL for noVNC. `host`/`port` come from the VNC
+/// display info (default 127.0.0.1:5901).
+#[tauri::command]
+async fn start_vnc_bridge(
+    registry: State<'_, BridgeRegistry>,
+    host: String,
+    port: u16,
+) -> Result<String, String> {
+    bridge::start(&registry, host, port).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .manage(BridgeRegistry::default())
         .invoke_handler(tauri::generate_handler![
             list_providers,
             ai_status,
-            run_agent
+            run_agent,
+            start_vnc_bridge
         ])
         .setup(|app| {
             // Surface the main window on launch.

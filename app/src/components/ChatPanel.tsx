@@ -50,10 +50,18 @@ export function ChatPanel({ onDisplayUrl }: Props) {
       ]);
     } else if ("ToolCallDone" in ev) {
       const { name, result } = ev.ToolCallDone;
-      const res = result as { status?: string; display_url?: string } | null;
+      const res = result as
+        | { status?: string; display?: { host?: string; port?: number } }
+        | null;
       const isErr = res?.status === "error";
-      // If start_preview handed back a VNC URL, light up the preview.
-      if (res?.display_url) onDisplayUrl(res.display_url);
+      // When the preview boots, light up the VNC panel. Prefer an explicit
+      // display target from the result; otherwise fall back to the Yeast
+      // default (127.0.0.1:5901).
+      if (name === "start_preview" && !isErr) {
+        const host = res?.display?.host ?? "127.0.0.1";
+        const port = res?.display?.port ?? 5901;
+        onDisplayUrl(`${host}:${port}`);
+      }
       setEntries((prev) => {
         // Mark the most recent running tool with this name as finished.
         const idx = [...prev]
