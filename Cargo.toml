@@ -1,0 +1,67 @@
+[package]
+name = "linux-ricer"
+version = "0.1.0"
+edition = "2021"
+description = "AI-powered desktop ricing workbench — speaks MCP, drives Yeast"
+license = "MIT"
+
+[lib]
+name = "linux_ricer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "linux-ricer"
+path = "src/main.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# HTTP client for OpenAI-compat API
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+
+# SSE (server-sent events) parsing for streamed completions
+eventsource-stream = "0.2"
+
+# JSON
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Async traits (for the LlmProvider trait)
+async-trait = "0.1"
+
+# Error handling
+thiserror = "1"
+anyhow = "1"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# OS keyring for storing API keys
+keyring = { version = "3", features = ["sync-secret-service", "linux-native", "apple-native", "windows-native"] }
+
+# Async stream utilities
+futures = "0.3"
+
+# TOML for settings.toml
+toml = "0.8"
+
+# Time / duration handling
+chrono = { version = "0.4", features = ["serde"] }
+
+# UUIDs for tool call IDs
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# YAML serialization (RiceSpec generation)
+serde_yaml = "0.9"
+
+# CLI parsing (clap for linux-ricer binary)
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util", "macros"] }
+mockito = "1"
+wiremock = "0.6"
+futures = "0.3"
+tempfile = "3"
