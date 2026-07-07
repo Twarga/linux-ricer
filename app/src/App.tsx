@@ -16,6 +16,7 @@ import { ChatPanel } from "./components/ChatPanel";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { NewProjectDialog } from "./components/NewProjectDialog";
+import { StartPage } from "./components/StartPage";
 
 export function App() {
   const [ai, setAi] = useState<AiStatus | null>(null);
@@ -29,6 +30,8 @@ export function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  // Bumped to make the start page re-list projects (e.g. after delete).
+  const [startKey, setStartKey] = useState(0);
 
   const refreshAi = useCallback(() => {
     aiStatus().then(setAi).catch(() => setAi(null));
@@ -36,12 +39,7 @@ export function App() {
 
   useEffect(() => {
     refreshAi();
-    // Auto-open the last project if exactly one exists, else leave empty.
-    listProjects()
-      .then((ps) => {
-        if (ps.length === 1) selectProject(ps[0]);
-      })
-      .catch(() => {});
+    // Start on the launcher page — the user picks New or Open explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -125,6 +123,48 @@ export function App() {
     }
   }
 
+  // Return to the launcher. Stop any running VM first so we don't leak it.
+  async function closeProject() {
+    if (project && status?.running) {
+      try {
+        await stopProject(project.name);
+      } catch {
+        /* ignore */
+      }
+    }
+    setProject(null);
+    setStatus(null);
+    setDisplayUrl(null);
+    setBuildError(null);
+    setStartKey((k) => k + 1);
+  }
+
+  // ── Launcher: no project open ──────────────────────────────────
+  if (!project) {
+    return (
+      <div className="app">
+        <StartPage
+          ai={ai}
+          reloadKey={startKey}
+          onNew={() => setNewOpen(true)}
+          onOpen={selectProject}
+          onSettings={() => setSettingsOpen(true)}
+        />
+        <NewProjectDialog
+          open={newOpen}
+          onClose={() => setNewOpen(false)}
+          onCreated={selectProject}
+        />
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={refreshAi}
+        />
+      </div>
+    );
+  }
+
+  // ── Studio: a project is open ──────────────────────────────────
   return (
     <div className="app">
       <Toolbar
@@ -133,6 +173,7 @@ export function App() {
         running={!!status?.running}
         onNew={() => setNewOpen(true)}
         onOpen={selectProject}
+        onHome={closeProject}
         onBuild={handleBuild}
         onStop={handleStop}
         onExport={handleExport}

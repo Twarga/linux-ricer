@@ -18,6 +18,7 @@ interface Props {
   running: boolean;
   onNew: () => void;
   onOpen: (p: ProjectSummary) => void;
+  onHome: () => void;
   onBuild: () => void;
   onStop: () => void;
   onExport: (format: string) => void;
@@ -30,6 +31,7 @@ export function Toolbar({
   running,
   onNew,
   onOpen,
+  onHome,
   onBuild,
   onStop,
   onExport,
@@ -62,6 +64,14 @@ export function Toolbar({
 
   return (
     <div className="toolbar" ref={barRef}>
+      <button
+        className="tb-home"
+        onClick={onHome}
+        title="Back to projects"
+      >
+        Linux<b>Ricer</b>
+      </button>
+      <div className="sep" />
       <div className="group">
         <button className="tbtn" onClick={onNew} title="New project (Ctrl+N)">
           <IconNew /> New
