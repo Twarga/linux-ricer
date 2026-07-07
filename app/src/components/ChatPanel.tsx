@@ -3,8 +3,10 @@ import {
   onAgentEvent,
   runAgent,
   type AgentEvent,
+  type LlmMessage,
   type ProjectSummary,
 } from "../lib/bridge";
+import { Composer } from "./chat/Composer";
 
 type Entry =
   | { kind: "user"; text: string }
@@ -21,6 +23,7 @@ type Entry =
 
 interface Props {
   project: ProjectSummary | null;
+  persona: string;
   onDisplayUrl: (url: string | null) => void;
   onProjectCreated?: (name: string) => void;
   onAgentDone?: () => void;
@@ -28,6 +31,7 @@ interface Props {
 
 export function ChatPanel({
   project,
+  persona,
   onDisplayUrl,
   onProjectCreated,
   onAgentDone,
@@ -37,10 +41,16 @@ export function ChatPanel({
   const [running, setRunning] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const startTimeRef = useRef<number>(0);
+  const historyRef = useRef<LlmMessage[]>([]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [entries]);
+
+  function clearChat() {
+    setEntries([]);
+    historyRef.current = [];
+  }
 
   function handleEvent(ev: AgentEvent) {
     if ("Start" in ev) {
@@ -121,8 +131,6 @@ export function ChatPanel({
     setEntries((prev) => [...prev, { kind: "user", text: prompt }]);
     setRunning(true);
 
-    // When a project is already open, steer the agent to edit that folder
-    // instead of scaffolding a new one.
     const fullPrompt = project
       ? `Active project: "${project.name}" (image ${project.image}, ${project.desktop}). ` +
         `It already exists in the workspace. Use write_dotfiles with ` +
@@ -130,9 +138,13 @@ export function ChatPanel({
         `create_project again.\n\n${prompt}`
       : prompt;
 
+    const systemPrompt = persona.trim() || undefined;
+    const priorHistory = historyRef.current.length > 0 ? historyRef.current : undefined;
+
     const unlisten = await onAgentEvent(handleEvent);
     try {
-      await runAgent(fullPrompt);
+      const result = await runAgent(fullPrompt, priorHistory, systemPrompt);
+      historyRef.current = result.history;
     } catch (e) {
       setEntries((prev) => [...prev, { kind: "error", text: String(e) }]);
     } finally {
@@ -142,16 +154,25 @@ export function ChatPanel({
     }
   }
 
-  function onKey(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send();
-    }
-  }
+  const turnCount = historyRef.current.filter((m) => m.role === "user").length;
 
   return (
     <div className="pane-chat" style={{ flexBasis: 440, flexGrow: 0 }}>
-      <div className="panel-header">Rice Chat</div>
+      <div className="panel-header">
+        Rice Chat
+        {turnCount > 0 && (
+          <span className="chat-memory-badge" title="Conversation turns in memory">
+            {turnCount} turn{turnCount !== 1 ? "s" : ""}
+          </span>
+        )}
+        <div className="hspacer" />
+        {running && <span className="spinner" />}
+        {entries.length > 0 && !running && (
+          <button onClick={clearChat} title="Clear conversation and memory">
+            Clear
+          </button>
+        )}
+      </div>
       <div className="messages" ref={scrollRef}>
         {entries.length === 0 && (
           <div className="msg empty">
@@ -173,22 +194,16 @@ export function ChatPanel({
         {entries.map((e, i) => renderEntry(e, i))}
         {running && (
           <div className="msg tool">
-            <span className="spinner" /> working…
+            <span className="spinner" /> working...
           </div>
         )}
       </div>
-      <div className="composer">
-        <textarea
-          value={input}
-          placeholder="Describe your desktop…"
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKey}
-          disabled={running}
-        />
-        <button onClick={send} disabled={running || !input.trim()}>
-          {running ? "…" : "Send"}
-        </button>
-      </div>
+      <Composer
+        value={input}
+        onChange={setInput}
+        onSend={send}
+        disabled={running}
+      />
     </div>
   );
 }
@@ -198,12 +213,14 @@ function renderEntry(e: Entry, i: number) {
     case "user":
       return (
         <div key={i} className="msg user">
+          <span className="msg-avatar">You</span>
           {e.text}
         </div>
       );
     case "assistant":
       return (
         <div key={i} className="msg assistant">
+          <span className="msg-avatar ai">AI</span>
           {e.text}
         </div>
       );
@@ -226,11 +243,11 @@ function renderEntry(e: Entry, i: number) {
           : e.status === "done"
             ? "msg tool done"
             : "msg tool";
-      const mark = e.status === "done" ? "✓" : e.status === "error" ? "✗" : "▸";
+      const mark = e.status === "done" ? "ok" : e.status === "error" ? "err" : "run";
       return (
         <div key={i} className={cls}>
           <span className="tname">
-            {mark} {e.name}
+            [{mark}] {e.name}
           </span>{" "}
           {e.status === "running" ? e.args : e.detail ?? "done"}
         </div>

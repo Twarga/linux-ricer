@@ -160,7 +160,7 @@ async fn cmd_chat(
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let loop_handle = tokio::spawn(async move {
-        run_agent_loop(&provider, &prompt, &tool_config, &agent_config, &tx).await
+        run_agent_loop(&provider, &prompt, &tool_config, &agent_config, &tx, None).await
     });
 
     let mut stdout = io::stdout().lock();

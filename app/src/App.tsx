@@ -4,17 +4,16 @@ import {
   projectStatus,
   buildProject,
   stopProject,
-  exportProject,
   listProjects,
   type AiStatus,
   type ProjectSummary,
   type StatusInfo,
 } from "./lib/bridge";
-import { Toolbar } from "./components/Toolbar";
+import { Sidebar, type View } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
-import { ChatPanel } from "./components/ChatPanel";
-import { PreviewPanel } from "./components/PreviewPanel";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { StudioView } from "./components/views/StudioView";
+import { VmView } from "./components/views/VmView";
+import { SettingsView } from "./components/views/SettingsView";
 import { NewProjectDialog } from "./components/NewProjectDialog";
 import { StartPage } from "./components/StartPage";
 
@@ -28,10 +27,10 @@ export function App() {
   const [buildStage, setBuildStage] = useState("");
   const [buildError, setBuildError] = useState<string | null>(null);
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<View>("studio");
   const [newOpen, setNewOpen] = useState(false);
-  // Bumped to make the start page re-list projects (e.g. after delete).
   const [startKey, setStartKey] = useState(0);
+  const [persona, setPersona] = useState("");
 
   const refreshAi = useCallback(() => {
     aiStatus().then(setAi).catch(() => setAi(null));
@@ -39,17 +38,12 @@ export function App() {
 
   useEffect(() => {
     refreshAi();
-    // Start on the launcher page — the user picks New or Open explicitly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep the window title in sync with the active project.
   useEffect(() => {
     document.title = project ? `Linux Ricer — ${project.name}` : "Linux Ricer";
   }, [project]);
 
-  // Poll VM status while a project is open, so the status bar and preview
-  // reflect reality even if the VM changes outside our control.
   const pollRef = useRef<number | null>(null);
   useEffect(() => {
     if (!project) return;
@@ -65,7 +59,7 @@ export function App() {
           setDisplayUrl(null);
         }
       } catch {
-        /* transient — ignore */
+        /* transient */
       }
     };
     tick();
@@ -81,13 +75,14 @@ export function App() {
     setStatus(null);
     setDisplayUrl(null);
     setBuildError(null);
+    setView("studio");
   }
 
   async function handleBuild() {
     if (!project || building) return;
     setBuilding(true);
     setBuildError(null);
-    setBuildStage("Booting VM…");
+    setBuildStage("Booting VM...");
     try {
       const s = await buildProject(project.name);
       setStatus(s);
@@ -113,17 +108,6 @@ export function App() {
     setStatus((s) => (s ? { ...s, running: false } : s));
   }
 
-  async function handleExport(format: string) {
-    if (!project) return;
-    try {
-      await exportProject(project.name, format);
-    } catch (e) {
-      // Surface as an alert for now; the build-log panel comes later.
-      alert(`Export ${format} failed:\n${e}`);
-    }
-  }
-
-  // Return to the launcher. Stop any running VM first so we don't leak it.
   async function closeProject() {
     if (project && status?.running) {
       try {
@@ -139,7 +123,7 @@ export function App() {
     setStartKey((k) => k + 1);
   }
 
-  // ── Launcher: no project open ──────────────────────────────────
+  // ── Launcher ─────────────────────────────────────────────────
   if (!project) {
     return (
       <div className="app">
@@ -148,71 +132,98 @@ export function App() {
           reloadKey={startKey}
           onNew={() => setNewOpen(true)}
           onOpen={selectProject}
-          onSettings={() => setSettingsOpen(true)}
+          onSettings={() => {
+            setNewOpen(false);
+            setProject({ name: "__settings__", image: "", desktop: "", path: "" });
+            setView("settings");
+          }}
         />
         <NewProjectDialog
           open={newOpen}
           onClose={() => setNewOpen(false)}
           onCreated={selectProject}
         />
-        <SettingsDialog
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={refreshAi}
-        />
       </div>
     );
   }
 
-  // ── Studio: a project is open ──────────────────────────────────
+  // Handle the edge case where we opened settings from launcher
+  if (project.name === "__settings__") {
+    return (
+      <div className="app">
+        <div className="shell">
+          <Sidebar
+            active="settings"
+            onChange={(v) => {
+              if (v !== "settings") {
+                setProject(null);
+              }
+            }}
+            onHome={() => setProject(null)}
+            vmRunning={false}
+          />
+          <div className="view-region">
+            <SettingsView onSaved={refreshAi} persona={persona} onPersonaChange={setPersona} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Studio shell ─────────────────────────────────────────────
   return (
     <div className="app">
-      <Toolbar
-        project={project}
-        building={building}
-        running={!!status?.running}
-        onNew={() => setNewOpen(true)}
-        onOpen={selectProject}
-        onHome={closeProject}
-        onBuild={handleBuild}
-        onStop={handleStop}
-        onExport={handleExport}
-        onSettings={() => setSettingsOpen(true)}
-      />
+      <div className="shell">
+        <Sidebar
+          active={view}
+          onChange={setView}
+          onHome={closeProject}
+          vmRunning={!!status?.running}
+        />
+        <div className="view-region">
+          {view === "studio" && (
+            <StudioView
+              project={project}
+              persona={persona}
+              building={building}
+              buildStage={buildStage}
+              buildError={buildError}
+              status={status}
+              displayUrl={displayUrl}
+              onDisplayUrl={setDisplayUrl}
+              onProjectCreated={async (name) => {
+                const ps = await listProjects();
+                const found = ps.find((p) => p.name === name);
+                if (found) selectProject(found);
+              }}
+              onAgentDone={refreshAi}
+            />
+          )}
+          {view === "vm" && (
+            <VmView
+              project={project}
+              status={status}
+              building={building}
+              onBuild={handleBuild}
+              onStop={handleStop}
+              onStatusChange={setStatus}
+            />
+          )}
+          {view === "settings" && <SettingsView onSaved={refreshAi} persona={persona} onPersonaChange={setPersona} />}
 
-      <div className="split">
-        <ChatPanel
-          project={project}
-          onDisplayUrl={setDisplayUrl}
-          onProjectCreated={async (name) => {
-            // The AI created a project mid-chat; adopt it as active.
-            const ps = await listProjects();
-            const found = ps.find((p) => p.name === name);
-            if (found) selectProject(found);
-          }}
-          onAgentDone={refreshAi}
-        />
-        <PreviewPanel
-          project={project}
-          building={building}
-          buildStage={buildStage}
-          buildError={buildError}
-          status={status}
-          displayUrl={displayUrl}
-        />
+          <StatusBar
+            project={project}
+            status={status}
+            ai={ai}
+            yeastReady={true}
+          />
+        </div>
       </div>
-
-      <StatusBar project={project} status={status} ai={ai} yeastReady={true} />
 
       <NewProjectDialog
         open={newOpen}
         onClose={() => setNewOpen(false)}
         onCreated={selectProject}
-      />
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSaved={refreshAi}
       />
     </div>
   );

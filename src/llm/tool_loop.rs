@@ -17,7 +17,7 @@
 //!   └────────────────────────────────────────────────────────────
 //! ```
 
-use super::provider::{ChatRequest, ChatUsage, LlmError, LlmMessage, LlmProvider, ToolCall};
+use super::provider::{ChatRequest, ChatUsage, LlmError, LlmMessage, LlmProvider, LlmRole, ToolCall};
 use super::schema::nine_tool_definitions;
 use super::prompt::build_system_prompt;
 use super::tool_exec::{execute_tool, ToolExecConfig, ToolExecError};
@@ -103,21 +103,30 @@ pub enum AgentLoopError {
 ///
 /// The `tx` channel receives `AgentEvent`s for UI streaming. If `tx` is
 /// dropped (UI closed), the loop stops early.
+///
+/// If `prior_messages` is non-empty, they are prepended after the system
+/// prompt (conversation memory). The new `user_prompt` is appended last.
 pub async fn run_agent_loop<P: LlmProvider>(
     provider: &P,
     user_prompt: &str,
     tool_config: &ToolExecConfig,
     agent_config: &AgentLoopConfig,
     tx: &tokio::sync::mpsc::UnboundedSender<AgentEvent>,
+    prior_messages: Option<Vec<LlmMessage>>,
 ) -> Result<AgentLoopResult, AgentLoopError> {
     let tools = nine_tool_definitions();
     let system_text = agent_config.system_prompt.clone()
         .unwrap_or_else(build_system_prompt);
 
-    let mut messages = vec![
-        LlmMessage::system(&system_text),
-        LlmMessage::user(user_prompt),
-    ];
+    let mut messages = vec![LlmMessage::system(&system_text)];
+    if let Some(prior) = prior_messages {
+        for msg in prior {
+            if msg.role != LlmRole::System {
+                messages.push(msg);
+            }
+        }
+    }
+    messages.push(LlmMessage::user(user_prompt));
 
     let model = agent_config.model.clone().unwrap_or_default();
     let mut total_usage = ChatUsage::default();
@@ -288,7 +297,7 @@ mod tests {
         let config = mock_config();
         let agent_config = AgentLoopConfig::default();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let result = run_agent_loop(&provider, "hi", &config, &agent_config, &tx).await.unwrap();
+        let result = run_agent_loop(&provider, "hi", &config, &agent_config, &tx, None).await.unwrap();
         drop(tx); // close channel so recv returns None
         assert_eq!(result.reply, "Hello!");
         assert_eq!(result.iterations, 1);
@@ -313,7 +322,7 @@ mod tests {
         let agent_config = AgentLoopConfig::default();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let result = run_agent_loop(&provider, "make a rice", &config, &agent_config, &tx).await.unwrap();
+        let result = run_agent_loop(&provider, "make a rice", &config, &agent_config, &tx, None).await.unwrap();
         drop(tx);
         assert_eq!(result.reply, "Done!");
         assert_eq!(result.iterations, 2);
@@ -341,7 +350,7 @@ mod tests {
         let agent_config = AgentLoopConfig { max_iterations: 3, ..Default::default() };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let result = run_agent_loop(&provider, "loop forever", &config, &agent_config, &tx).await;
+        let result = run_agent_loop(&provider, "loop forever", &config, &agent_config, &tx, None).await;
         assert!(matches!(result, Err(AgentLoopError::MaxIterations(3))));
     }
 
@@ -353,7 +362,7 @@ mod tests {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         drop(rx); // drop receiver
 
-        let result = run_agent_loop(&provider, "hi", &config, &agent_config, &tx).await;
+        let result = run_agent_loop(&provider, "hi", &config, &agent_config, &tx, None).await;
         assert!(matches!(result, Err(AgentLoopError::Cancelled)));
     }
 }

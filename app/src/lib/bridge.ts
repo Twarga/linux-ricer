@@ -55,8 +55,29 @@ export function aiStatus(): Promise<AiStatus> {
   return invoke("ai_status");
 }
 
-export function runAgent(prompt: string): Promise<string> {
-  return invoke("run_agent", { prompt });
+export function runAgent(
+  prompt: string,
+  history?: LlmMessage[],
+  systemPrompt?: string,
+): Promise<AgentRunResult> {
+  return invoke("run_agent", {
+    prompt,
+    history: history ?? null,
+    systemPrompt: systemPrompt ?? null,
+  });
+}
+
+export interface AgentRunResult {
+  reply: string;
+  history: LlmMessage[];
+}
+
+export interface LlmMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content?: string | null;
+  tool_calls?: { id: string; name: string; arguments: unknown }[] | null;
+  tool_call_id?: string | null;
+  name?: string | null;
 }
 
 // Start (or reuse) the WebSocket->TCP VNC bridge for a VM display.
@@ -160,4 +181,42 @@ export function buildProject(name: string): Promise<StatusInfo> {
 
 export function stopProject(name: string): Promise<void> {
   return invoke("stop_project", { name });
+}
+
+export function restartProject(name: string): Promise<StatusInfo> {
+  return invoke("restart_project", { name });
+}
+
+export function vmLogs(name: string): Promise<string> {
+  return invoke("vm_logs", { name });
+}
+
+export function listModels(): Promise<string[]> {
+  return invoke("list_models");
+}
+
+export function setModel(model: string): Promise<void> {
+  return invoke("set_model", { model });
+}
+
+export function takeScreenshot(name: string): Promise<string> {
+  return invoke("take_screenshot", { name });
+}
+
+export function listSnapshots(name: string): Promise<string> {
+  return invoke("list_snapshots", { name });
+}
+
+export function createSnapshot(
+  name: string,
+  snapName: string
+): Promise<void> {
+  return invoke("create_snapshot", { name, snapName });
+}
+
+export function restoreSnapshot(
+  name: string,
+  snapName: string
+): Promise<void> {
+  return invoke("restore_snapshot", { name, snapName });
 }

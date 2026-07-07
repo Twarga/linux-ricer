@@ -11,6 +11,7 @@ use std::process::Command;
 use linux_ricer::llm::{
     run_agent_loop, AgentEvent, AgentLoopConfig, OpenAiCompatProvider, ToolExecConfig,
 };
+use linux_ricer::llm::{LlmMessage, LlmRole};
 use linux_ricer::project::{self, NewProject, ProjectSummary};
 use linux_ricer::settings::{set_api_key as keyring_set, Settings, PROVIDER_PRESETS};
 use serde::Serialize;
@@ -90,11 +91,27 @@ fn resolve_workspace() -> PathBuf {
     base.join(".local/share/linux-ricer/workspace")
 }
 
+/// Result of an agent run — reply text + conversation history for memory.
+#[derive(Serialize)]
+struct AgentRunResult {
+    reply: String,
+    history: Vec<LlmMessage>,
+}
+
 /// Run the agent loop for a prompt. Streams `agent://event` Tauri events
 /// to the frontend as tool calls and text arrive, then resolves when the
-/// loop finishes. Returns the final reply text (or an error string).
+/// loop finishes. Returns the reply text and the full message history
+/// (for conversation memory).
+///
+/// `history`: prior conversation turns (empty for a fresh session).
+/// `system_prompt`: optional custom system prompt (persona).
 #[tauri::command]
-async fn run_agent(app: tauri::AppHandle, prompt: String) -> Result<String, String> {
+async fn run_agent(
+    app: tauri::AppHandle,
+    prompt: String,
+    history: Option<Vec<LlmMessage>>,
+    system_prompt: Option<String>,
+) -> Result<AgentRunResult, String> {
     if prompt.trim().is_empty() {
         return Err("prompt is empty".into());
     }
@@ -118,9 +135,9 @@ async fn run_agent(app: tauri::AppHandle, prompt: String) -> Result<String, Stri
 
     let agent_config = AgentLoopConfig {
         max_iterations: 12,
+        system_prompt,
         model: Some(settings.ai.model.clone()),
         max_tokens: settings.ai.max_tokens.or(Some(4096)),
-        ..Default::default()
     };
 
     // Bridge the agent-loop channel to Tauri events.
@@ -128,17 +145,19 @@ async fn run_agent(app: tauri::AppHandle, prompt: String) -> Result<String, Stri
     let app_for_events = app.clone();
     let pump = tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {
-            // Forward every event verbatim; the frontend discriminates.
             let _ = app_for_events.emit("agent://event", &ev);
         }
     });
 
-    let result = run_agent_loop(&provider, &prompt, &tool_config, &agent_config, &tx).await;
+    let result = run_agent_loop(&provider, &prompt, &tool_config, &agent_config, &tx, history).await;
     drop(tx);
     let _ = pump.await;
 
     match result {
-        Ok(r) => Ok(r.reply),
+        Ok(r) => Ok(AgentRunResult {
+            reply: r.reply,
+            history: r.messages,
+        }),
         Err(e) => Err(format!("{e}")),
     }
 }
@@ -385,6 +404,146 @@ async fn stop_project(name: String) -> Result<(), String> {
     }
 }
 
+/// Restart the VM (down + up). Returns the new status.
+#[tauri::command]
+async fn restart_project(name: String) -> Result<StatusInfo, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let _ = Command::new(resolve_yeast_bin())
+        .args(["down"])
+        .current_dir(&project_dir)
+        .output();
+    build_project(name).await
+}
+
+/// Fetch the last chunk of VM logs.
+#[tauri::command]
+fn vm_logs(name: String) -> Result<String, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["logs", "desktop"])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("failed to run yeast logs: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        Ok(format!("{stderr}\n{stdout}"))
+    }
+}
+
+/// List available models from the configured provider.
+#[tauri::command]
+async fn list_models() -> Result<Vec<String>, String> {
+    let settings = Settings::load().map_err(|e| format!("{e}"))?;
+    let base_url = settings.ai.effective_base_url();
+    let api_key = if settings.ai.needs_api_key() {
+        settings
+            .resolve_api_key()
+            .map(|(k, _)| k)
+            .unwrap_or_default()
+    } else {
+        "local".to_string()
+    };
+    if api_key.is_empty() {
+        return Ok(vec![settings.ai.model.clone()]);
+    }
+    let provider = OpenAiCompatProvider::new(&settings.ai.provider, &base_url, &api_key)
+        .map_err(|e| format!("{e}"))?;
+    match provider.test_connection().await {
+        Ok(models) if !models.is_empty() => Ok(models),
+        _ => Ok(vec![settings.ai.model.clone()]),
+    }
+}
+
+/// Persist only the model name (for the chat dropdown).
+#[tauri::command]
+fn set_model(model: String) -> Result<(), String> {
+    let mut settings = Settings::load().map_err(|e| format!("{e}"))?;
+    settings.ai.model = model;
+    settings.save().map_err(|e| format!("{e}"))
+}
+
+/// Take a screenshot of the running VM.
+#[tauri::command]
+async fn take_screenshot(name: String) -> Result<String, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let out_path = project_dir.join("screenshot.png");
+    let output = Command::new(resolve_yeast_bin())
+        .args(["screenshot", "desktop", "--output", &out_path.to_string_lossy()])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("screenshot: {e}"))?;
+    if output.status.success() {
+        Ok(out_path.to_string_lossy().into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
+}
+
+/// List snapshots for a project's VM.
+#[tauri::command]
+fn list_snapshots(name: String) -> Result<String, String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["snapshots", "desktop", "--json"])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("snapshots: {e}"))?;
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// Create a snapshot of the VM.
+#[tauri::command]
+async fn create_snapshot(name: String, snap_name: String) -> Result<(), String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["snapshot", "desktop", &snap_name])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("snapshot: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
+}
+
+/// Restore a snapshot.
+#[tauri::command]
+async fn restore_snapshot(name: String, snap_name: String) -> Result<(), String> {
+    let project_dir = resolve_workspace().join(&name);
+    if !project_dir.exists() {
+        return Err(format!("project {name:?} not found"));
+    }
+    let output = Command::new(resolve_yeast_bin())
+        .args(["restore", "desktop", &snap_name])
+        .current_dir(&project_dir)
+        .output()
+        .map_err(|e| format!("restore: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -404,7 +563,15 @@ pub fn run() {
             list_projects,
             project_status,
             build_project,
-            stop_project
+            stop_project,
+            restart_project,
+            vm_logs,
+            list_models,
+            set_model,
+            take_screenshot,
+            list_snapshots,
+            create_snapshot,
+            restore_snapshot
         ])
         .setup(|app| {
             // Surface the main window on launch.

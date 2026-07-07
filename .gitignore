@@ -1,12 +1,33 @@
+# Rust
 /target
-workspace/
-*.iso
-
-# Desktop app build artifacts
-app/node_modules/
-app/dist/
 app/src-tauri/target/
 app/src-tauri/gen/
 
-# Local secrets (API keys) — never commit
+# Node
+app/node_modules/
+app/dist/
+
+# Yeast workspace data
+workspace/
+.yeast/
+yeast.yaml
+
+# Build outputs
+*.iso
+*.AppImage
+*.deb
+*.rpm
+
+# Local secrets
 .env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
