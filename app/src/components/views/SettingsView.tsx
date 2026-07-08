@@ -18,6 +18,12 @@ interface Props {
 
 type Section = "ai" | "persona" | "about";
 
+const NAV: { id: Section; label: string }[] = [
+  { id: "ai", label: "AI Provider" },
+  { id: "persona", label: "Persona" },
+  { id: "about", label: "About" },
+];
+
 export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
   const [section, setSection] = useState<Section>("ai");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -30,7 +36,7 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
   const [hasKey, setHasKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [ok, setOk] = useState("");
 
   useEffect(() => {
     loadAll();
@@ -49,7 +55,6 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
       setBaseUrl(settings.ai.base_url);
       setMaxTokens(settings.ai.max_tokens?.toString() ?? "");
       setHasKey(status.has_key);
-
       listModels().then(setModels).catch(() => {});
     } catch (e) {
       setError(String(e));
@@ -67,7 +72,7 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
   async function handleSave() {
     setSaving(true);
     setError("");
-    setSuccess("");
+    setOk("");
     try {
       const current = await getSettings();
       const updated: AppSettings = {
@@ -81,16 +86,14 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
         },
       };
       await saveSettings(updated);
-
       if (apiKey.trim()) {
         await setApiKey(provider, apiKey.trim());
         setApiKeyVal("");
         setHasKey(true);
       }
-
       onSaved();
-      setSuccess("Settings saved.");
-      setTimeout(() => setSuccess(""), 3000);
+      setOk("Settings saved.");
+      setTimeout(() => setOk(""), 3000);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -98,23 +101,17 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
     }
   }
 
-  const selectedPreset = providers.find((p) => p.id === provider);
-  const needsKey = selectedPreset?.needs_key ?? true;
-
-  const NAV: { id: Section; label: string }[] = [
-    { id: "ai", label: "AI Provider" },
-    { id: "persona", label: "Persona" },
-    { id: "about", label: "About" },
-  ];
+  const preset = providers.find((p) => p.id === provider);
+  const needsKey = preset?.needs_key ?? true;
 
   return (
-    <div className="settings-view">
-      <div className="settings-sidebar">
-        <div className="settings-nav-title">Settings</div>
+    <div className="settings">
+      <div className="settings-nav">
+        <div className="nav-title">Settings</div>
         {NAV.map((item) => (
           <button
             key={item.id}
-            className={`settings-nav-item${section === item.id ? " active" : ""}`}
+            className={"settings-nav-item" + (section === item.id ? " active" : "")}
             onClick={() => setSection(item.id)}
           >
             {item.label}
@@ -122,22 +119,18 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
         ))}
       </div>
 
-      <div className="settings-content">
+      <div className="settings-main">
         {section === "ai" && (
-          <div className="settings-section">
+          <div className="settings-panel">
             <h3>AI Provider</h3>
-            <p className="settings-desc">
+            <p className="desc">
               Configure the LLM provider, model, and API credentials used by the
               agent.
             </p>
-
-            <div className="settings-form">
+            <div className="form">
               <label className="field">
-                <span>Provider</span>
-                <select
-                  value={provider}
-                  onChange={(e) => onProviderChange(e.target.value)}
-                >
+                <span className="lbl">Provider</span>
+                <select value={provider} onChange={(e) => onProviderChange(e.target.value)}>
                   {providers.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.label}
@@ -146,13 +139,10 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
                 </select>
               </label>
 
-              <label className="field mono">
-                <span>Model</span>
+              <label className="field">
+                <span className="lbl">Model</span>
                 {models.length > 1 ? (
-                  <select
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                  >
+                  <select value={model} onChange={(e) => setModel(e.target.value)}>
                     {models.map((m) => (
                       <option key={m} value={m}>
                         {m}
@@ -170,41 +160,35 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
               </label>
 
               {needsKey && (
-                <label className="field mono">
-                  <span>
+                <label className="field">
+                  <span className="lbl">
                     API Key{" "}
-                    {hasKey && !apiKey && (
-                      <span className="key-set">(set)</span>
-                    )}
+                    {hasKey && !apiKey && <span className="key-set">set</span>}
                   </span>
                   <input
                     type="password"
                     value={apiKey}
                     onChange={(e) => setApiKeyVal(e.target.value)}
-                    placeholder={
-                      hasKey ? "leave blank to keep current" : "sk-..."
-                    }
+                    placeholder={hasKey ? "leave blank to keep current" : "sk-…"}
                   />
                 </label>
               )}
 
-              <label className="field mono">
-                <span>Base URL</span>
+              <label className="field">
+                <span className="lbl">Base URL</span>
                 <input
                   type="text"
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder={
-                    selectedPreset?.base_url ?? "https://api.openai.com/v1"
-                  }
+                  placeholder={preset?.base_url ?? "https://api.openai.com/v1"}
                 />
                 <span className="hint">
                   Leave blank to use the provider's default endpoint.
                 </span>
               </label>
 
-              <label className="field mono">
-                <span>Max Tokens</span>
+              <label className="field">
+                <span className="lbl">Max Tokens</span>
                 <input
                   type="number"
                   value={maxTokens}
@@ -213,16 +197,12 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
                 />
               </label>
 
-              {error && <div className="dialog-error">{error}</div>}
-              {success && <div className="settings-success">{success}</div>}
+              {error && <div className="form-err">{error}</div>}
+              {ok && <div className="form-ok">{ok}</div>}
 
-              <div className="settings-actions">
-                <button
-                  className="btn-primary"
-                  onClick={handleSave}
-                  disabled={saving}
-                >
-                  {saving ? "Saving..." : "Save Settings"}
+              <div className="form-actions">
+                <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+                  {saving ? "Saving…" : "Save Settings"}
                 </button>
               </div>
             </div>
@@ -230,54 +210,53 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
         )}
 
         {section === "persona" && (
-          <div className="settings-section">
+          <div className="settings-panel">
             <h3>System Prompt / Persona</h3>
-            <p className="settings-desc">
-              Define a custom system prompt that shapes the AI's behavior.
-              For example: "You are an i3wm ricing expert who prefers minimal
-              setups with gruvbox colors." Leave blank for the default.
+            <p className="desc">
+              Define a custom system prompt that shapes the AI's behavior. e.g.
+              "You are an i3wm ricing expert who prefers minimal gruvbox setups."
+              Leave blank for the default.
             </p>
-            <div className="settings-form">
+            <div className="form">
               <label className="field">
-                <span>Persona</span>
+                <span className="lbl">Persona</span>
                 <textarea
-                  className="persona-textarea"
                   value={persona}
                   onChange={(e) => onPersonaChange(e.target.value)}
-                  placeholder="You are a Linux desktop customization expert..."
-                  rows={6}
+                  placeholder="You are a Linux desktop customization expert…"
                 />
                 <span className="hint">
-                  This is prepended to the AI's system prompt for every
-                  conversation in this session.
+                  Prepended to the AI's system prompt for every conversation in
+                  this session.
                 </span>
               </label>
               {persona.trim() && (
-                <button
-                  className="btn-secondary"
-                  onClick={() => onPersonaChange("")}
-                >
-                  Reset to default
-                </button>
+                <div className="form-actions">
+                  <button className="btn btn-ghost" onClick={() => onPersonaChange("")}>
+                    Reset to default
+                  </button>
+                </div>
               )}
             </div>
           </div>
         )}
 
         {section === "about" && (
-          <div className="settings-section">
+          <div className="settings-panel">
             <h3>About Linux Ricer</h3>
-            <p className="settings-desc">
+            <p className="desc">
               Turn natural-language descriptions into real, bootable Linux
               desktops.
             </p>
-            <div className="settings-about-grid">
-              <span className="vm-info-label">Frontend</span>
-              <span className="vm-info-value">React + Tauri v2</span>
-              <span className="vm-info-label">Backend</span>
-              <span className="vm-info-value">Rust + yeast VM engine</span>
-              <span className="vm-info-label">VM</span>
-              <span className="vm-info-value">QEMU/KVM via yeast</span>
+            <div className="about-grid">
+              <span className="lbl">Version</span>
+              <span className="val">0.0.1</span>
+              <span className="lbl">Frontend</span>
+              <span className="val">React + Tauri v2</span>
+              <span className="lbl">Backend</span>
+              <span className="val">Rust + yeast engine</span>
+              <span className="lbl">VM</span>
+              <span className="val">QEMU/KVM via yeast</span>
             </div>
           </div>
         )}

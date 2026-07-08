@@ -31,6 +31,8 @@ export function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [startKey, setStartKey] = useState(0);
   const [persona, setPersona] = useState("");
+  // When true, we're on the launcher but showing a full-screen settings page.
+  const [launcherSettings, setLauncherSettings] = useState(false);
 
   const refreshAi = useCallback(() => {
     aiStatus().then(setAi).catch(() => setAi(null));
@@ -38,7 +40,7 @@ export function App() {
 
   useEffect(() => {
     refreshAi();
-  }, []);
+  }, [refreshAi]);
 
   useEffect(() => {
     document.title = project ? `Linux Ricer — ${project.name}` : "Linux Ricer";
@@ -82,13 +84,11 @@ export function App() {
     if (!project || building) return;
     setBuilding(true);
     setBuildError(null);
-    setBuildStage("Booting VM...");
+    setBuildStage("Booting VM…");
     try {
       const s = await buildProject(project.name);
       setStatus(s);
-      if (s.vnc_host && s.vnc_port) {
-        setDisplayUrl(`${s.vnc_host}:${s.vnc_port}`);
-      }
+      if (s.vnc_host && s.vnc_port) setDisplayUrl(`${s.vnc_host}:${s.vnc_port}`);
     } catch (e) {
       setBuildError(String(e));
     } finally {
@@ -123,8 +123,31 @@ export function App() {
     setStartKey((k) => k + 1);
   }
 
-  // ── Launcher ─────────────────────────────────────────────────
+  // ── Launcher (no project open) ───────────────────────────────
   if (!project) {
+    if (launcherSettings) {
+      return (
+        <div className="app">
+          <div className="shell">
+            <Sidebar
+              active="settings"
+              onChange={(v) => v !== "settings" && setLauncherSettings(false)}
+              onHome={() => setLauncherSettings(false)}
+              vmRunning={false}
+            />
+            <div className="view-region">
+              <div className="view-body">
+                <SettingsView
+                  onSaved={refreshAi}
+                  persona={persona}
+                  onPersonaChange={setPersona}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="app">
         <StartPage
@@ -132,11 +155,7 @@ export function App() {
           reloadKey={startKey}
           onNew={() => setNewOpen(true)}
           onOpen={selectProject}
-          onSettings={() => {
-            setNewOpen(false);
-            setProject({ name: "__settings__", image: "", desktop: "", path: "" });
-            setView("settings");
-          }}
+          onSettings={() => setLauncherSettings(true)}
         />
         <NewProjectDialog
           open={newOpen}
@@ -147,30 +166,7 @@ export function App() {
     );
   }
 
-  // Handle the edge case where we opened settings from launcher
-  if (project.name === "__settings__") {
-    return (
-      <div className="app">
-        <div className="shell">
-          <Sidebar
-            active="settings"
-            onChange={(v) => {
-              if (v !== "settings") {
-                setProject(null);
-              }
-            }}
-            onHome={() => setProject(null)}
-            vmRunning={false}
-          />
-          <div className="view-region">
-            <SettingsView onSaved={refreshAi} persona={persona} onPersonaChange={setPersona} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Studio shell ─────────────────────────────────────────────
+  // ── Studio shell (project open) ──────────────────────────────
   return (
     <div className="app">
       <div className="shell">
@@ -181,42 +177,44 @@ export function App() {
           vmRunning={!!status?.running}
         />
         <div className="view-region">
-          {view === "studio" && (
-            <StudioView
-              project={project}
-              persona={persona}
-              building={building}
-              buildStage={buildStage}
-              buildError={buildError}
-              status={status}
-              displayUrl={displayUrl}
-              onDisplayUrl={setDisplayUrl}
-              onProjectCreated={async (name) => {
-                const ps = await listProjects();
-                const found = ps.find((p) => p.name === name);
-                if (found) selectProject(found);
-              }}
-              onAgentDone={refreshAi}
-            />
-          )}
-          {view === "vm" && (
-            <VmView
-              project={project}
-              status={status}
-              building={building}
-              onBuild={handleBuild}
-              onStop={handleStop}
-              onStatusChange={setStatus}
-            />
-          )}
-          {view === "settings" && <SettingsView onSaved={refreshAi} persona={persona} onPersonaChange={setPersona} />}
-
-          <StatusBar
-            project={project}
-            status={status}
-            ai={ai}
-            yeastReady={true}
-          />
+          <div className="view-body">
+            {view === "studio" && (
+              <StudioView
+                project={project}
+                persona={persona}
+                building={building}
+                buildStage={buildStage}
+                buildError={buildError}
+                status={status}
+                displayUrl={displayUrl}
+                onDisplayUrl={setDisplayUrl}
+                onProjectCreated={async (name) => {
+                  const ps = await listProjects();
+                  const found = ps.find((p) => p.name === name);
+                  if (found) selectProject(found);
+                }}
+                onAgentDone={refreshAi}
+              />
+            )}
+            {view === "vm" && (
+              <VmView
+                project={project}
+                status={status}
+                building={building}
+                onBuild={handleBuild}
+                onStop={handleStop}
+                onStatusChange={setStatus}
+              />
+            )}
+            {view === "settings" && (
+              <SettingsView
+                onSaved={refreshAi}
+                persona={persona}
+                onPersonaChange={setPersona}
+              />
+            )}
+          </div>
+          <StatusBar project={project} status={status} ai={ai} yeastReady={true} />
         </div>
       </div>
 

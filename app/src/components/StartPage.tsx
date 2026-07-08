@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { listProjects, type ProjectSummary, type AiStatus } from "../lib/bridge";
-import { IconNew, IconGear } from "./Icons";
+import { IconNew, IconGear, IconLayers, IconChevronRight } from "./Icons";
 
 interface Props {
   ai: AiStatus | null;
@@ -25,53 +25,74 @@ export function StartPage({ ai, onNew, onOpen, onSettings, reloadKey }: Props) {
 
   return (
     <div className="start">
-      {/* Draggable strip so the frameless-feeling window still moves. */}
-      <div className="start-dragbar" />
-
-      <button className="start-gear" onClick={onSettings} title="Settings">
-        <IconGear size={18} />
-      </button>
-
-      <div className="start-card">
-        <div className="start-brand">
+      <div className="start-top">
+        <div className="brand">
+          <span className="mark">
+            <IconLayers size={20} />
+          </span>
           Linux<b>Ricer</b>
         </div>
-        <div className="start-tag">
-          Describe a Linux desktop — get a real, bootable VM you can watch build
-          live.
-        </div>
-
-        <button className="start-new" onClick={onNew}>
-          <IconNew size={18} /> New Project
+        <div className="hspacer" />
+        <button className="icon-btn" onClick={onSettings} title="Settings">
+          <IconGear size={18} />
         </button>
+      </div>
 
-        <div className="start-section">
-          <span>Open a project</span>
-          <div className="start-line" />
+      <div className="start-hero">
+        <h1>
+          Describe a desktop.
+          <br />
+          Get a real <b>Linux VM.</b>
+        </h1>
+        <p>
+          Tell the AI what you want — the theme, window manager, terminal,
+          launcher — and watch it build a bootable desktop live.
+        </p>
+        <div className="start-actions">
+          <button className="btn btn-primary" onClick={onNew}>
+            <IconNew size={16} /> New Project
+          </button>
+          <button className="btn btn-ghost" onClick={onSettings}>
+            <IconGear size={16} /> Configure AI
+          </button>
+        </div>
+      </div>
+
+      <div className="start-section">
+        <div className="start-section-head">
+          <h2>Recent projects</h2>
+          {loaded && projects.length > 0 && (
+            <span className="count">{projects.length}</span>
+          )}
         </div>
 
         {!loaded ? (
           <div className="start-empty">Loading…</div>
         ) : projects.length === 0 ? (
           <div className="start-empty">
-            No projects yet. Create your first one above.
+            No projects yet — create your first rice above.
           </div>
         ) : (
-          <div className="start-list">
+          <div className="project-grid">
             {projects.map((p) => (
               <button
                 key={p.name}
-                className="start-item"
+                className="project-card"
                 onClick={() => onOpen(p)}
               >
-                <div className="start-item-main">
-                  <span className="start-item-name">{p.name}</span>
-                  <span className="start-item-meta">
-                    {p.image}
-                    {p.desktop ? ` · ${p.desktop}` : ""}
+                <div className="pc-top">
+                  <span className="pc-icon">
+                    <IconLayers size={18} />
                   </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="pc-name">{p.name}</div>
+                    <div className="pc-meta">{p.image}</div>
+                  </div>
+                  <IconChevronRight size={16} />
                 </div>
-                <span className="start-item-arrow">→</span>
+                <div className="pc-tags">
+                  {p.desktop && <span className="chip chip-neutral">{p.desktop}</span>}
+                </div>
               </button>
             ))}
           </div>
@@ -83,20 +104,26 @@ export function StartPage({ ai, onNew, onOpen, onSettings, reloadKey }: Props) {
           <>
             <span className={`dot ${ai.has_key ? "green" : "red"}`} />
             <span>
-              {ai.provider}/{ai.model}
+              {ai.provider} · {ai.model}
             </span>
-            <span className="sep">·</span>
+            <span className="sep">/</span>
             {ai.has_key ? (
-              <span className="ok">AI ready</span>
+              <span style={{ color: "var(--brand)" }}>ready</span>
             ) : (
-              <button className="link-btn" onClick={onSettings}>
-                add API key
+              <button
+                onClick={onSettings}
+                style={{ color: "var(--amber)", background: "none" }}
+              >
+                add API key →
               </button>
             )}
           </>
         ) : (
-          <button className="link-btn" onClick={onSettings}>
-            configure AI
+          <button
+            onClick={onSettings}
+            style={{ color: "var(--brand-hi)", background: "none" }}
+          >
+            configure AI →
           </button>
         )}
       </div>

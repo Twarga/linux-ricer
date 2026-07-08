@@ -7,6 +7,12 @@ import {
   type ProjectSummary,
 } from "../lib/bridge";
 import { Composer } from "./chat/Composer";
+import {
+  IconSparkle,
+  IconCheck,
+  IconX,
+  IconChevronRight,
+} from "./Icons";
 
 type Entry =
   | { kind: "user"; text: string }
@@ -57,7 +63,7 @@ export function ChatPanel({
       if (ev.Start.iteration === 1) startTimeRef.current = Date.now();
       setEntries((prev) => [
         ...prev,
-        { kind: "info", text: `Iteration ${ev.Start.iteration}` },
+        { kind: "info", text: `iteration ${ev.Start.iteration}` },
       ]);
     } else if ("TextDelta" in ev) {
       const delta = ev.TextDelta;
@@ -81,7 +87,6 @@ export function ChatPanel({
         | {
             status?: string;
             display?: { host?: string; port?: number };
-            project_name?: string;
             name?: string;
           }
         | null;
@@ -105,7 +110,11 @@ export function ChatPanel({
         const realIdx = prev.length - 1 - idx;
         const copy = [...prev];
         const t = copy[realIdx] as Extract<Entry, { kind: "tool" }>;
-        copy[realIdx] = { ...t, status: isErr ? "error" : "done", detail: res?.status };
+        copy[realIdx] = {
+          ...t,
+          status: isErr ? "error" : "done",
+          detail: res?.status,
+        };
         return copy;
       });
     } else if ("Done" in ev) {
@@ -116,7 +125,7 @@ export function ChatPanel({
         ...prev,
         {
           kind: "info",
-          text: `Done · ${ev.Done.total_iterations} iter · ${ev.Done.usage.total_tokens.toLocaleString()} tokens · ${elapsed}s`,
+          text: `done · ${ev.Done.total_iterations} iter · ${ev.Done.usage.total_tokens.toLocaleString()} tok · ${elapsed}s`,
         },
       ]);
     } else if ("Error" in ev) {
@@ -139,7 +148,8 @@ export function ChatPanel({
       : prompt;
 
     const systemPrompt = persona.trim() || undefined;
-    const priorHistory = historyRef.current.length > 0 ? historyRef.current : undefined;
+    const priorHistory =
+      historyRef.current.length > 0 ? historyRef.current : undefined;
 
     const unlisten = await onAgentEvent(handleEvent);
     try {
@@ -154,102 +164,114 @@ export function ChatPanel({
     }
   }
 
-  const turnCount = historyRef.current.filter((m) => m.role === "user").length;
+  const turns = historyRef.current.filter((m) => m.role === "user").length;
 
   return (
-    <div className="pane-chat" style={{ flexBasis: 440, flexGrow: 0 }}>
-      <div className="panel-header">
-        Rice Chat
-        {turnCount > 0 && (
-          <span className="chat-memory-badge" title="Conversation turns in memory">
-            {turnCount} turn{turnCount !== 1 ? "s" : ""}
+    <div className="pane-chat">
+      <div className="panel-head">
+        <IconSparkle size={15} />
+        <span className="title">Rice Chat</span>
+        {turns > 0 && (
+          <span className="mem-badge" title="Conversation turns in memory">
+            {turns} turn{turns !== 1 ? "s" : ""}
           </span>
         )}
         <div className="hspacer" />
         {running && <span className="spinner" />}
         {entries.length > 0 && !running && (
-          <button onClick={clearChat} title="Clear conversation and memory">
+          <button className="btn-subtle btn" style={{ height: 26, padding: "0 10px", fontSize: "var(--fz-xs)" }} onClick={clearChat}>
             Clear
           </button>
         )}
       </div>
+
       <div className="messages" ref={scrollRef}>
-        {entries.length === 0 && (
-          <div className="msg empty">
+        {entries.length === 0 ? (
+          <div className="chat-empty">
+            <div className="glyph">
+              <IconSparkle size={24} />
+            </div>
             {project ? (
               <>
                 Working in <b>{project.name}</b>. Describe the look you want —
-                e.g. <i>"dark green i3 theme, kitty terminal, rofi launcher"</i> —
-                and I'll write the dotfiles.
+                e.g. <i>"dark gruvbox i3, kitty terminal, rofi launcher"</i> — and
+                I'll write the dotfiles.
               </>
             ) : (
               <>
-                Describe a Linux desktop and I'll build it in a real VM.
-                {"\n\n"}Tip: press <b>New</b> to set up a project folder first, or
-                just describe one here and I'll create it.
+                Describe a Linux desktop and I'll build it in a real VM. Press{" "}
+                <b>New Project</b> first, or just describe one here.
               </>
             )}
           </div>
+        ) : (
+          entries.map((e, i) => <Message key={i} e={e} />)
         )}
-        {entries.map((e, i) => renderEntry(e, i))}
         {running && (
-          <div className="msg tool">
-            <span className="spinner" /> working...
+          <div className="tool-card running">
+            <span className="tc-icon">
+              <span className="spinner" />
+            </span>
+            <span className="tc-detail">working…</span>
           </div>
         )}
       </div>
-      <Composer
-        value={input}
-        onChange={setInput}
-        onSend={send}
-        disabled={running}
-      />
+
+      <Composer value={input} onChange={setInput} onSend={send} disabled={running} />
     </div>
   );
 }
 
-function renderEntry(e: Entry, i: number) {
+function Message({ e }: { e: Entry }) {
   switch (e.kind) {
     case "user":
       return (
-        <div key={i} className="msg user">
-          <span className="msg-avatar">You</span>
-          {e.text}
+        <div className="msg msg-user">
+          <div className="msg-row">
+            <div className="msg-who">
+              <span className="badge you">Y</span> You
+            </div>
+            <div className="bubble">{e.text}</div>
+          </div>
         </div>
       );
     case "assistant":
       return (
-        <div key={i} className="msg assistant">
-          <span className="msg-avatar ai">AI</span>
-          {e.text}
+        <div className="msg msg-ai">
+          <div className="msg-row">
+            <div className="msg-who">
+              <span className="badge ai">AI</span> Assistant
+            </div>
+            <div className="bubble">{e.text}</div>
+          </div>
         </div>
       );
     case "error":
-      return (
-        <div key={i} className="msg error">
-          {e.text}
-        </div>
-      );
+      return <div className="msg msg-error">{e.text}</div>;
     case "info":
-      return (
-        <div key={i} className="msg info">
-          {e.text}
-        </div>
-      );
+      return <div className="msg msg-info">{e.text}</div>;
     case "tool": {
       const cls =
         e.status === "error"
-          ? "msg tool err"
+          ? "tool-card err"
           : e.status === "done"
-            ? "msg tool done"
-            : "msg tool";
-      const mark = e.status === "done" ? "ok" : e.status === "error" ? "err" : "run";
+            ? "tool-card done"
+            : "tool-card running";
+      const icon =
+        e.status === "done" ? (
+          <IconCheck size={13} />
+        ) : e.status === "error" ? (
+          <IconX size={13} />
+        ) : (
+          <IconChevronRight size={13} />
+        );
       return (
-        <div key={i} className={cls}>
-          <span className="tname">
-            [{mark}] {e.name}
-          </span>{" "}
-          {e.status === "running" ? e.args : e.detail ?? "done"}
+        <div className={"msg " + cls}>
+          <span className="tc-icon">{icon}</span>
+          <span className="tc-name">{e.name}</span>
+          <span className="tc-detail">
+            {e.status === "running" ? e.args : e.detail ?? "done"}
+          </span>
         </div>
       );
     }

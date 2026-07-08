@@ -9,7 +9,13 @@ import {
   type ProjectSummary,
   type StatusInfo,
 } from "../../lib/bridge";
-import { IconBuild, IconStop, IconRefresh, IconCamera } from "../Icons";
+import {
+  IconBuild,
+  IconStop,
+  IconRefresh,
+  IconCamera,
+  IconMonitor,
+} from "../Icons";
 
 interface Props {
   project: ProjectSummary;
@@ -31,7 +37,7 @@ export function VmView({
   const [logs, setLogs] = useState("");
   const [logsLoading, setLogsLoading] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [screenshotMsg, setScreenshotMsg] = useState("");
+  const [shotMsg, setShotMsg] = useState("");
   const [snapshots, setSnapshots] = useState<string[]>([]);
   const [snapName, setSnapName] = useState("");
   const [snapBusy, setSnapBusy] = useState(false);
@@ -53,8 +59,7 @@ export function VmView({
   async function refreshLogs() {
     setLogsLoading(true);
     try {
-      const text = await vmLogs(project.name);
-      setLogs(text);
+      setLogs(await vmLogs(project.name));
     } catch (e) {
       setLogs(`Error: ${e}`);
     } finally {
@@ -62,38 +67,34 @@ export function VmView({
     }
   }
 
-  async function handleScreenshot() {
+  async function handleShot() {
     try {
       const path = await takeScreenshot(project.name);
-      setScreenshotMsg(`Saved: ${path}`);
-      setTimeout(() => setScreenshotMsg(""), 4000);
+      setShotMsg(`Saved → ${path}`);
+      setTimeout(() => setShotMsg(""), 4000);
     } catch (e) {
-      setScreenshotMsg(`Error: ${e}`);
+      setShotMsg(`Error: ${e}`);
     }
   }
 
-  async function refreshSnapshots() {
+  async function refreshSnaps() {
     try {
       const raw = await listSnapshots(project.name);
       const parsed = JSON.parse(raw || "{}");
-      const snaps = parsed?.snapshots;
-      if (Array.isArray(snaps)) {
-        setSnapshots(snaps.map((s: any) => s.name || s));
-      } else {
-        setSnapshots([]);
-      }
+      const s = parsed?.snapshots;
+      setSnapshots(Array.isArray(s) ? s.map((x: any) => x.name || x) : []);
     } catch {
       setSnapshots([]);
     }
   }
 
-  async function handleCreateSnapshot() {
+  async function createSnap() {
     if (!snapName.trim()) return;
     setSnapBusy(true);
     try {
       await createSnapshot(project.name, snapName.trim());
       setSnapName("");
-      refreshSnapshots();
+      refreshSnaps();
     } catch {
       /* ignore */
     } finally {
@@ -101,7 +102,7 @@ export function VmView({
     }
   }
 
-  async function handleRestore(name: string) {
+  async function restoreSnap(name: string) {
     setSnapBusy(true);
     try {
       await restoreSnapshot(project.name, name);
@@ -114,129 +115,126 @@ export function VmView({
 
   useEffect(() => {
     refreshLogs();
-    refreshSnapshots();
+    refreshSnaps();
   }, [project.name]);
 
   return (
-    <div className="vm-view">
-      <div className="vm-header">
-        <h2>Virtual Machine</h2>
-        <span className="vm-project-name">{project.name}</span>
-      </div>
+    <div className="vm">
+      <div className="vm-inner">
+        <div className="vm-title">
+          <h1>Virtual Machine</h1>
+          <span className="name">{project.name}</span>
+        </div>
 
-      <div className="vm-content">
-        {/* Status card */}
-        <div className="vm-card">
-          <div className="vm-card-header">Status</div>
-          <div className="vm-status-row">
-            <span className={`dot ${running ? "green" : "amber"}`} />
-            <span className="vm-status-label">
-              {running ? "Running" : building || restarting ? "Starting..." : "Stopped"}
+        {/* Status */}
+        <div className="card">
+          <div className="card-head">
+            <IconMonitor size={13} /> Status
+          </div>
+          <div className="vm-status">
+            <span className={`dot ${running ? "green pulse" : "amber"}`} />
+            <span className="label">
+              {running
+                ? "Running"
+                : building || restarting
+                  ? "Starting…"
+                  : "Stopped"}
             </span>
           </div>
-          <div className="vm-info-grid">
-            <div className="vm-info-item">
-              <span className="vm-info-label">Image</span>
-              <span className="vm-info-value">{project.image}</span>
+          <div className="info-grid">
+            <div className="info-cell">
+              <span className="lbl">Image</span>
+              <span className="val">{project.image}</span>
             </div>
-            <div className="vm-info-item">
-              <span className="vm-info-label">Desktop</span>
-              <span className="vm-info-value">{project.desktop || "—"}</span>
+            <div className="info-cell">
+              <span className="lbl">Desktop</span>
+              <span className="val">{project.desktop || "—"}</span>
             </div>
             {status?.vnc_host && status.vnc_port && (
-              <div className="vm-info-item">
-                <span className="vm-info-label">Display</span>
-                <span className="vm-info-value">
+              <div className="info-cell">
+                <span className="lbl">Display</span>
+                <span className="val">
                   {status.vnc_host}:{status.vnc_port}
                 </span>
               </div>
             )}
             {status?.vnc_url && (
-              <div className="vm-info-item">
-                <span className="vm-info-label">VNC URL</span>
-                <span className="vm-info-value">{status.vnc_url}</span>
+              <div className="info-cell">
+                <span className="lbl">VNC URL</span>
+                <span className="val">{status.vnc_url}</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Controls card */}
-        <div className="vm-card">
-          <div className="vm-card-header">Controls</div>
-          <div className="vm-controls">
+        {/* Controls */}
+        <div className="card">
+          <div className="card-head">Controls</div>
+          <div className="control-row">
             <button
-              className="vm-btn vm-btn-start"
+              className="btn btn-primary"
               disabled={running || building || restarting}
               onClick={onBuild}
             >
               <IconBuild size={14} /> Start
             </button>
             <button
-              className="vm-btn vm-btn-stop"
+              className="btn btn-ghost btn-danger"
               disabled={!running && !building}
               onClick={onStop}
             >
               <IconStop size={14} /> Stop
             </button>
             <button
-              className="vm-btn"
+              className="btn btn-ghost"
               disabled={!running || restarting}
               onClick={handleRestart}
             >
-              <IconRefresh size={14} /> {restarting ? "Restarting..." : "Restart"}
+              <IconRefresh size={14} /> {restarting ? "Restarting…" : "Restart"}
             </button>
-            <button
-              className="vm-btn"
-              disabled={!running}
-              onClick={handleScreenshot}
-            >
+            <button className="btn btn-ghost" disabled={!running} onClick={handleShot}>
               <IconCamera size={14} /> Screenshot
             </button>
           </div>
-          {screenshotMsg && (
-            <div className="vm-screenshot-msg">{screenshotMsg}</div>
-          )}
+          {shotMsg && <div className="vm-msg">{shotMsg}</div>}
         </div>
 
-        {/* Snapshots card */}
-        <div className="vm-card">
-          <div className="vm-card-header">
+        {/* Snapshots */}
+        <div className="card">
+          <div className="card-head">
             Snapshots
-            <button
-              className="vm-logs-refresh"
-              onClick={refreshSnapshots}
-              title="Refresh snapshots"
-            >
+            <button className="icon-btn" onClick={refreshSnaps} title="Refresh">
               <IconRefresh size={13} />
             </button>
           </div>
-          <div className="vm-snap-create">
+          <div className="snap-create">
             <input
               type="text"
               value={snapName}
               onChange={(e) => setSnapName(e.target.value)}
-              placeholder="Snapshot name..."
+              placeholder="Snapshot name…"
               disabled={snapBusy}
             />
             <button
-              className="btn-primary"
+              className="btn btn-primary"
               disabled={!snapName.trim() || snapBusy}
-              onClick={handleCreateSnapshot}
+              onClick={createSnap}
             >
               Create
             </button>
           </div>
           {snapshots.length === 0 ? (
-            <div className="vm-snap-empty">No snapshots yet.</div>
+            <div className="snap-empty">No snapshots yet.</div>
           ) : (
-            <div className="vm-snap-list">
+            <div className="snap-list">
               {snapshots.map((s) => (
-                <div key={s} className="vm-snap-item">
+                <div key={s} className="snap-item">
                   <span>{s}</span>
                   <button
-                    className="btn-secondary"
+                    className="btn btn-ghost"
+                    style={{ height: 28, padding: "0 12px" }}
                     disabled={snapBusy}
-                    onClick={() => handleRestore(s)}
+                    onClick={() => restoreSnap(s)}
                   >
                     Restore
                   </button>
@@ -246,21 +244,21 @@ export function VmView({
           )}
         </div>
 
-        {/* Logs card */}
-        <div className="vm-card vm-logs-card">
-          <div className="vm-card-header">
+        {/* Logs */}
+        <div className="card">
+          <div className="card-head">
             Logs
             <button
-              className="vm-logs-refresh"
+              className="icon-btn"
               onClick={refreshLogs}
               disabled={logsLoading}
-              title="Refresh logs"
+              title="Refresh"
             >
               <IconRefresh size={13} />
             </button>
           </div>
-          <pre className="vm-logs">
-            {logsLoading ? "Loading..." : logs || "No logs available."}
+          <pre className="logs">
+            {logsLoading ? "Loading…" : logs || "No logs available."}
           </pre>
         </div>
       </div>

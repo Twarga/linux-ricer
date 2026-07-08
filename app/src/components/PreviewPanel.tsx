@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-// noVNC's package.json maps its main entry to core/rfb.js, so import the
-// package root (the subpath is not exported).
 import RFB from "@novnc/novnc";
 import { startVncBridge, type ProjectSummary, type StatusInfo } from "../lib/bridge";
-import { IconExpand } from "./Icons";
+import { IconExpand, IconMonitor } from "./Icons";
 
 interface Props {
   project: ProjectSummary | null;
@@ -11,7 +9,6 @@ interface Props {
   buildStage: string;
   buildError: string | null;
   status: StatusInfo | null;
-  // "host:port" of the VM's VNC display, or null when nothing is running.
   displayUrl: string | null;
 }
 
@@ -28,8 +25,7 @@ export function PreviewPanel({
   const canvasRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
   const [conn, setConn] = useState<ConnState>("idle");
-  const [detail, setDetail] = useState<string>("");
-  const [infoOpen, setInfoOpen] = useState(false);
+  const [detail, setDetail] = useState("");
 
   useEffect(() => {
     if (!displayUrl) {
@@ -37,7 +33,6 @@ export function PreviewPanel({
       setConn("idle");
       return;
     }
-
     let cancelled = false;
     setConn("connecting");
     setDetail(displayUrl);
@@ -48,11 +43,10 @@ export function PreviewPanel({
         const port = parseInt(portStr ?? "5901", 10);
         const wsUrl = await startVncBridge(host, port);
         if (cancelled || !canvasRef.current) return;
-
         cleanup();
         const rfb = new RFB(canvasRef.current, wsUrl, {});
         rfb.scaleViewport = true;
-        rfb.background = "#0a0e14";
+        rfb.background = "#07090d";
         rfb.addEventListener("connect", () => !cancelled && setConn("connected"));
         rfb.addEventListener("disconnect", (e: any) => {
           if (cancelled) return;
@@ -96,16 +90,16 @@ export function PreviewPanel({
 
   return (
     <div className="pane-preview">
-      <div className="panel-header">
-        Desktop Preview
+      <div className="panel-head">
+        <IconMonitor size={15} />
+        <span className="title">Desktop Preview</span>
         <div className="hspacer" />
-        <button onClick={toggleFullscreen} title="Fullscreen (F11)">
+        <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen">
           <IconExpand size={15} />
         </button>
       </div>
 
       <div className="preview-body">
-        {/* noVNC draws here; kept mounted so the ref stays stable. */}
         <div
           ref={canvasRef}
           className="vnc-canvas"
@@ -116,12 +110,12 @@ export function PreviewPanel({
           <div className={`preview-state ${buildError ? "failed" : ""}`}>
             {buildError ? (
               <>
-                <div className="title">⚠ Build failed</div>
+                <div className="headline">Build failed</div>
                 <div className="sub">{buildError}</div>
               </>
             ) : building || conn === "connecting" ? (
               <>
-                <div className="spinner-ring" />
+                <span className="spinner-lg spinner" />
                 <div className="stage">{buildStage || "Booting VM…"}</div>
                 <div className="sub">
                   First boot pulls the base image — this can take a few minutes.
@@ -129,14 +123,14 @@ export function PreviewPanel({
               </>
             ) : conn === "error" ? (
               <>
-                <div className="title" style={{ color: "var(--error)" }}>
+                <div className="headline" style={{ color: "var(--red)" }}>
                   Preview unavailable
                 </div>
                 <div className="sub">{detail}</div>
               </>
             ) : !project ? (
               <>
-                <div className="logo">
+                <div className="logo-lg">
                   Linux<b>Ricer</b>
                 </div>
                 <div className="sub">
@@ -146,10 +140,10 @@ export function PreviewPanel({
               </>
             ) : (
               <>
-                <div className="logo">{project.name}</div>
+                <div className="logo-lg">{project.name}</div>
                 <div className="sub">
                   Describe your rice in chat, then press <b>Build</b> to boot the
-                  desktop and see it live.
+                  desktop and watch it live.
                 </div>
               </>
             )}
@@ -174,16 +168,13 @@ export function PreviewPanel({
           <span>
             <span className="k">vnc </span>
             <span className="v">
-              {connected ? "connected" : conn === "connecting" ? "connecting" : "—"}
+              {connected
+                ? "connected"
+                : conn === "connecting"
+                  ? "connecting"
+                  : "—"}
             </span>
           </span>
-          <button
-            className="link-btn"
-            style={{ marginLeft: "auto" }}
-            onClick={() => setInfoOpen((v) => !v)}
-          >
-            {infoOpen ? "less" : "more"}
-          </button>
         </div>
       )}
     </div>

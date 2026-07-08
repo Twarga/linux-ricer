@@ -140,3 +140,33 @@ export const IconSend = ({ size = 16 }: P) =>
       <polygon points="22 2 15 22 11 13 2 9 22 2" />
     </>
   ));
+
+export const IconSparkle = ({ size = 16 }: P) =>
+  svg(size, (
+    <>
+      <path d="M12 3l1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6z" />
+    </>
+  ));
+
+export const IconCheck = ({ size = 16 }: P) =>
+  svg(size, <polyline points="20 6 9 17 4 12" />);
+
+export const IconX = ({ size = 16 }: P) =>
+  svg(size, (
+    <>
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </>
+  ));
+
+export const IconChevronRight = ({ size = 16 }: P) =>
+  svg(size, <polyline points="9 18 15 12 9 6" />);
+
+export const IconLayers = ({ size = 16 }: P) =>
+  svg(size, (
+    <>
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
+    </>
+  ));
