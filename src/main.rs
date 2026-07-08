@@ -147,7 +147,7 @@ async fn cmd_chat(
     let agent_config = AgentLoopConfig {
         max_iterations,
         model: Some(settings.ai.model.clone()),
-        max_tokens: settings.ai.max_tokens.or(Some(4096)),
+        max_tokens: settings.ai.effective_max_tokens(),
         ..Default::default()
     };
 
@@ -224,7 +224,7 @@ async fn cmd_ask(prompt: String, events: bool) -> Result<(), Box<dyn std::error:
         ],
         tools: vec![],
         model: settings.ai.model.clone(),
-        max_tokens: settings.ai.max_tokens,
+        max_tokens: settings.ai.effective_max_tokens(),
     };
     if events {
         eprintln!("[event] model = {}", settings.ai.model);

@@ -31,7 +31,6 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
   const [model, setModel] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const [baseUrl, setBaseUrl] = useState("");
-  const [maxTokens, setMaxTokens] = useState("");
   const [apiKey, setApiKeyVal] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -53,7 +52,6 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
       setProvider(settings.ai.provider);
       setModel(settings.ai.model);
       setBaseUrl(settings.ai.base_url);
-      setMaxTokens(settings.ai.max_tokens?.toString() ?? "");
       setHasKey(status.has_key);
       listModels().then(setModels).catch(() => {});
     } catch (e) {
@@ -82,7 +80,9 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
           provider,
           model,
           base_url: baseUrl,
-          max_tokens: maxTokens ? parseInt(maxTokens, 10) : null,
+          // Cap is derived from provider + model on the backend now; clear
+          // any legacy manual value so the sensible default always applies.
+          max_tokens: null,
         },
       };
       await saveSettings(updated);
@@ -185,16 +185,6 @@ export function SettingsView({ onSaved, persona, onPersonaChange }: Props) {
                 <span className="hint">
                   Leave blank to use the provider's default endpoint.
                 </span>
-              </label>
-
-              <label className="field">
-                <span className="lbl">Max Tokens</span>
-                <input
-                  type="number"
-                  value={maxTokens}
-                  onChange={(e) => setMaxTokens(e.target.value)}
-                  placeholder="4096"
-                />
               </label>
 
               {error && <div className="form-err">{error}</div>}

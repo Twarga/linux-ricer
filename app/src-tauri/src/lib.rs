@@ -137,7 +137,7 @@ async fn run_agent(
         max_iterations: 12,
         system_prompt,
         model: Some(settings.ai.model.clone()),
-        max_tokens: settings.ai.max_tokens.or(Some(4096)),
+        max_tokens: settings.ai.effective_max_tokens(),
     };
 
     // Bridge the agent-loop channel to Tauri events.
