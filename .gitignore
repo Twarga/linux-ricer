@@ -31,3 +31,6 @@ yeast.yaml
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Claude Code tooling (skills, cache)
+.claude/

@@ -1,0 +1,102 @@
+<svg width="1280" height="400" viewBox="0 0 1280 400" fill="none" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono', 'SF Mono', ui-monospace, monospace">
+  <defs>
+    <!-- Background gradient -->
+    <radialGradient id="bgGlow" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="#0f2417"/>
+      <stop offset="55%" stop-color="#0a0e14"/>
+      <stop offset="100%" stop-color="#080b10"/>
+    </radialGradient>
+    <!-- Accent gradient for wordmark -->
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="100%" stop-color="#16a34a"/>
+    </linearGradient>
+    <!-- Terminal window sheen -->
+    <linearGradient id="termGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#11161d"/>
+      <stop offset="100%" stop-color="#0d1219"/>
+    </linearGradient>
+    <!-- Soft green glow -->
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M 34 0 L 0 0 0 34" fill="none" stroke="#1a2230" stroke-width="1" opacity="0.35"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="400" fill="url(#bgGlow)"/>
+  <rect width="1280" height="400" fill="url(#grid)"/>
+
+  <!-- Top + bottom hairlines -->
+  <rect x="0" y="0" width="1280" height="2" fill="#22c55e" opacity="0.55"/>
+  <rect x="0" y="398" width="1280" height="2" fill="#22c55e" opacity="0.18"/>
+
+  <!-- ═══════════ LEFT: wordmark + tagline ═══════════ -->
+  <g transform="translate(96, 128)">
+    <!-- prompt marker -->
+    <text x="0" y="0" font-size="20" fill="#22c55e" opacity="0.9">~/desktops&#160;</text>
+    <text x="150" y="0" font-size="20" fill="#56637a">$</text>
+
+    <!-- Wordmark -->
+    <text x="0" y="72" font-size="76" font-weight="800" letter-spacing="-2" fill="#e8edf3">Linux<tspan fill="url(#accentGrad)" filter="url(#glow)">Ricer</tspan></text>
+
+    <!-- Tagline -->
+    <text x="2" y="118" font-size="21" fill="#8896a8" letter-spacing="0.2">Describe a Linux desktop in plain English —</text>
+    <text x="2" y="148" font-size="21" fill="#8896a8" letter-spacing="0.2">get a real, bootable VM you can watch build <tspan fill="#22c55e">live.</tspan></text>
+
+    <!-- pill row -->
+    <g transform="translate(2, 182)" font-size="13" font-weight="600">
+      <g>
+        <rect x="0" y="0" width="118" height="30" rx="15" fill="#11161d" stroke="#22c55e" stroke-opacity="0.4"/>
+        <circle cx="18" cy="15" r="4" fill="#22c55e"/>
+        <text x="32" y="20" fill="#a7b3c4">AI agent</text>
+      </g>
+      <g transform="translate(130, 0)">
+        <rect x="0" y="0" width="128" height="30" rx="15" fill="#11161d" stroke="#2a3546"/>
+        <circle cx="18" cy="15" r="4" fill="#3b82f6"/>
+        <text x="32" y="20" fill="#a7b3c4">QEMU / KVM</text>
+      </g>
+      <g transform="translate(270, 0)">
+        <rect x="0" y="0" width="132" height="30" rx="15" fill="#11161d" stroke="#2a3546"/>
+        <circle cx="18" cy="15" r="4" fill="#f59e0b"/>
+        <text x="32" y="20" fill="#a7b3c4">Live VNC</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ═══════════ RIGHT: terminal window mock ═══════════ -->
+  <g transform="translate(760, 96)">
+    <!-- window shadow -->
+    <rect x="6" y="10" width="424" height="212" rx="14" fill="#000000" opacity="0.35"/>
+    <!-- window body -->
+    <rect x="0" y="0" width="424" height="212" rx="14" fill="url(#termGrad)" stroke="#1e2633" stroke-width="1.5"/>
+    <!-- title bar -->
+    <path d="M0 14 A14 14 0 0 1 14 0 H410 A14 14 0 0 1 424 14 V40 H0 Z" fill="#0d1219"/>
+    <circle cx="24" cy="20" r="6" fill="#ef4444"/>
+    <circle cx="46" cy="20" r="6" fill="#f59e0b"/>
+    <circle cx="68" cy="20" r="6" fill="#22c55e"/>
+    <text x="212" y="25" font-size="12" fill="#56637a" text-anchor="middle">linux-ricer — studio</text>
+    <line x1="0" y1="40" x2="424" y2="40" stroke="#1e2633" stroke-width="1"/>
+
+    <!-- terminal content -->
+    <g font-size="14.5" transform="translate(24, 70)" xml:space="preserve">
+      <text x="0" y="0"><tspan fill="#22c55e">❯</tspan><tspan fill="#a7b3c4"> make me a dark gruvbox i3 rice</tspan></text>
+
+      <text x="0" y="34" fill="#3b82f6">▸ create_project<tspan fill="#56637a">   gruvbox-i3</tspan></text>
+      <text x="0" y="60" fill="#3b82f6">▸ write_dotfiles<tspan fill="#56637a">   i3, kitty, rofi, polybar</tspan></text>
+      <text x="0" y="86" fill="#22c55e">✓ start_preview<tspan fill="#56637a">    booting VM…</tspan></text>
+
+      <g transform="translate(0, 112)">
+        <rect x="0" y="-14" width="376" height="22" rx="6" fill="#0a1a0f" stroke="#166534" stroke-width="1"/>
+        <circle cx="14" cy="-3" r="4" fill="#22c55e"><animate attributeName="opacity" values="0.3;1;0.3" dur="1.4s" repeatCount="indefinite"/></circle>
+        <text x="28" y="1" fill="#4ade80">desktop live · 127.0.0.1:5901</text>
+      </g>
+    </g>
+  </g>
+</svg>

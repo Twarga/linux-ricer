@@ -1,17 +1,17 @@
 <div align="center">
 
-# Linux Ricer
-
-**Describe a Linux desktop in plain English — get a real, bootable VM you can watch build live.**
-
-[![Release](https://img.shields.io/github/v/release/Twarga/linux-ricer?style=flat-square&color=22c55e)](https://github.com/Twarga/linux-ricer/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-2021-orange?style=flat-square)](https://www.rust-lang.org)
-[![Tauri](https://img.shields.io/badge/tauri-v2-blue?style=flat-square)](https://tauri.app)
+<img src="https://raw.githubusercontent.com/Twarga/linux-ricer/master/docs/banner.svg" alt="Linux Ricer — describe a Linux desktop, get a real bootable VM" width="100%">
 
 <br>
+<br>
 
-<img src="https://raw.githubusercontent.com/Twarga/linux-ricer/master/docs/screenshot.png" alt="Linux Ricer screenshot" width="720">
+[![Release](https://img.shields.io/github/v/release/Twarga/linux-ricer?style=for-the-badge&color=22c55e&labelColor=0a0e14)](https://github.com/Twarga/linux-ricer/releases)
+[![License](https://img.shields.io/badge/license-MIT-3b82f6?style=for-the-badge&labelColor=0a0e14)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021-e43717?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0e14)](https://www.rust-lang.org)
+[![Tauri](https://img.shields.io/badge/Tauri-v2-24c8db?style=for-the-badge&logo=tauri&logoColor=white&labelColor=0a0e14)](https://tauri.app)
+[![React](https://img.shields.io/badge/React-18-61dafb?style=for-the-badge&logo=react&logoColor=white&labelColor=0a0e14)](https://react.dev)
+
+**[Features](#features)** · **[Quick Start](#quick-start)** · **[Architecture](#architecture)** · **[Development](#development)**
 
 </div>
 
